@@ -9,7 +9,7 @@ permissions:
   contents: write
 jobs:
   ipa:
-    runs-on: macos-15
+    runs-on: macos-15-intel  # arm64 saturé le 14/12
     steps:
       - uses: actions/checkout@v4
       - name: Outils
