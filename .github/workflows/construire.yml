@@ -9,21 +9,27 @@ permissions:
   contents: write
 jobs:
   ipa:
-    runs-on: macos-15-intel  # arm64 satur� le 14/12
+    runs-on: macos-15-intel  # Mac arm64 saturés le 14/12
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - name: Outils
-        run: brew install xcodegen librsvg
-      - name: Icône
-        run: rsvg-convert -w 1024 -h 1024 -b '#000000' icon.svg -o JarvisVoix/Assets.xcassets/AppIcon.appiconset/AppIcon.png
+        # Pas de brew (14/12 : 2 h bloqué sur Mac Intel) : XcodeGen en binaire prêt.
+        run: |
+          curl -sSL -o xcodegen.zip https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip
+          unzip -q xcodegen.zip -d outils
+      - name: Icone
+        run: |
+          qlmanage -t -s 1024 -o . icon.svg >/dev/null 2>&1 || true
+          if [ -f icon.svg.png ]; then sips -s format png -z 1024 1024 icon.svg.png --out JarvisVoix/Assets.xcassets/AppIcon.appiconset/AppIcon.png >/dev/null; else echo "icone non generee"; fi
       - name: Projet Xcode
-        run: xcodegen generate
+        run: ./outils/xcodegen/bin/xcodegen generate
       - name: Compiler
         run: |
           xcodebuild -project JarvisVoix.xcodeproj -scheme JarvisVoix -configuration Release \
             -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
-            CURRENT_PROJECT_VERSION=${{ github.run_number }} build | tail -n 60
+            CURRENT_PROJECT_VERSION=${{ github.run_number }} build 2>&1 | grep -E "error:|BUILD" | head -n 80 || true
           test -d build/Build/Products/Release-iphoneos/JarvisVoix.app
       - name: Fichier .ipa
         run: |
