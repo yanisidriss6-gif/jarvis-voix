@@ -1,0 +1,38 @@
+# Construit l'appli Jarvis Voix sur un Mac de GitHub (gratuit pour un dépôt public) et publie le .ipa non signé.
+# SideStore le signe ensuite sur l'iPhone avec l'Apple ID gratuit de Yanis.
+name: Construire l'appli
+on:
+  push:
+    branches: [main]
+  workflow_dispatch: {}
+permissions:
+  contents: write
+jobs:
+  ipa:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Outils
+        run: brew install xcodegen librsvg
+      - name: Icône
+        run: rsvg-convert -w 1024 -h 1024 -b '#000000' icon.svg -o JarvisVoix/Assets.xcassets/AppIcon.appiconset/AppIcon.png
+      - name: Projet Xcode
+        run: xcodegen generate
+      - name: Compiler
+        run: |
+          xcodebuild -project JarvisVoix.xcodeproj -scheme JarvisVoix -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            CURRENT_PROJECT_VERSION=${{ github.run_number }} build | tail -n 60
+          test -d build/Build/Products/Release-iphoneos/JarvisVoix.app
+      - name: Fichier .ipa
+        run: |
+          mkdir Payload
+          cp -R build/Build/Products/Release-iphoneos/JarvisVoix.app Payload/
+          zip -qry JarvisVoix.ipa Payload
+      - name: Publier
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest --yes --cleanup-tag || true
+          gh release create latest JarvisVoix.ipa --title "Jarvis Voix (build ${{ github.run_number }})" --notes "Construit automatiquement."
