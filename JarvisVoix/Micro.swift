@@ -173,7 +173,7 @@ struct EcranMicro: View {
             Color.black.opacity(0.9).ignoresSafeArea()
             VStack(spacing: 18) {
                 Image(systemName: "checkmark.circle.fill").font(.system(size: 64)).foregroundStyle(.green)
-                Text(f.attendHook ? "Reçu ✓\nAjoute ton hook dans Jarvis" : "Reçu ✓\nJarvis monte ta vidéo (1 à 2 min)")
+                Text(f.attendHook ? "Reçu ✓\nAjoute ton hook dans Jarvis" : "Reçu ✓\nLance le montage dans Jarvis quand tout y est")
                     .font(.title3.bold()).multilineTextAlignment(.center).foregroundStyle(.white)
                 if f.attendHook {
                     Button {
