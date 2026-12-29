@@ -47,28 +47,48 @@ struct EcranHooks: View {
         }
         .statusBarHidden(true)
         .persistentSystemOverlays(.hidden)
-        .onCameraCaptureEvent(isEnabled: charge && i < hooks.count && feuille == nil) { e in if e.phase == .ended { appuyer() } }
+        .onCameraCaptureEvent(isEnabled: boutonActif) { e in if e.phase == .ended { appuyer() } }
         .onChange(of: camera.filme) { _, f in if f { depuis = Date() } }
-        // Il a quitté l'appli un instant : son dernier hook est parti sans attendre, il n'est plus sur l'iPhone.
-        .onChange(of: envois.colis) { _, l in if let d = dernier, feuille == nil, !l.contains(where: { $0.url.lastPathComponent == d.clip.lastPathComponent }) { dernier = nil } }
-        .sheet(item: $feuille) { f in
-            switch f {
-            case .video(let h): VoirVideo(hook: h) { passer() }
-            case .clip(let u): RevoirClip(clip: u) { refaire() }
-            }
-        }
+        .onChange(of: envois.colis) { oublierParti() }
+        .sheet(item: $feuille) { f in regarder(f) }
         .task { await ouvrir() }
-        // Il a laissé cet écran ouvert, et il touche « Filmer mon hook » sur une autre vidéo dans Jarvis.
-        .onChange(of: config.hook) { _, h in
-            guard h != nil, charge, !camera.filme, !lance else { return }
-            Task { envois.partir(); await lister(); if !hooks.isEmpty { await camera.demarrer() } }
-        }
+        .onChange(of: config.hook) { changer() }
         .onAppear { Veille.tenir("hooks", true) }
         .onDisappear {
             Veille.tenir("hooks", false)
             camera.eteindre()
             envois.partir()
             Task { await API.ping() }
+        }
+    }
+
+    /// Le bouton photo de l'iPhone filme aussi, sauf pendant qu'il regarde une vidéo.
+    private var boutonActif: Bool { charge && feuille == nil && i < hooks.count }
+    /// Rien à refaire pour l'instant.
+    private var rienARefaire: Bool { dernier == nil || camera.filme }
+
+    @ViewBuilder private func regarder(_ f: Feuille) -> some View {
+        switch f {
+        case .video(let h): VoirVideo(hook: h) { passer() }
+        case .clip(let u): RevoirClip(clip: u) { refaire() }
+        }
+    }
+
+    /// Il a quitté l'appli un instant : son dernier hook est parti sans attendre, il n'est plus sur l'iPhone.
+    private func oublierParti() {
+        guard let d = dernier, feuille == nil else { return }
+        let nom = d.clip.lastPathComponent
+        let restent = envois.colis.map { $0.url.lastPathComponent }
+        if !restent.contains(nom) { dernier = nil }
+    }
+
+    /// Il a laissé cet écran ouvert, et il touche « Filmer mon hook » sur une autre vidéo dans Jarvis.
+    private func changer() {
+        guard config.hook != nil, charge, !camera.filme, !lance else { return }
+        Task {
+            envois.partir()
+            await lister()
+            if !hooks.isEmpty { await camera.demarrer() }
         }
     }
 
@@ -176,8 +196,8 @@ struct EcranHooks: View {
                 if let d = dernier { Vignette(clip: d.clip) { feuille = .clip(d.clip) } }
                 Button { refaire() } label: { Label("Refaire", systemImage: "arrow.uturn.backward").font(.subheadline.bold()).lineLimit(1).fixedSize() }
             }
-            .opacity(dernier == nil || camera.filme ? 0 : 1)
-            .disabled(dernier == nil || camera.filme)
+            .opacity(rienARefaire ? 0 : 1)
+            .disabled(rienARefaire)
             .frame(maxWidth: .infinity)
 
             BoutonFilmer(filme: camera.filme, pret: camera.prete) { appuyer() }
@@ -238,10 +258,20 @@ struct EcranHooks: View {
 
     // MARK: la fin
 
+    private var resultat: String {
+        if filmes == 0 { return hooks.isEmpty ? "Aucun hook à filmer pour l'instant" : "Rien de filmé cette fois" }
+        return filmes == 1 ? "1 hook filmé 💪" : "\(filmes) hooks filmés 💪"
+    }
+
+    private var enRoute: String {
+        let n = envois.colis.count
+        return n > 1 ? "Encore \(n) à envoyer, garde l'appli ouverte" : "Le dernier part, garde l'appli ouverte"
+    }
+
     private var fin: some View {
         VStack(spacing: 18) {
             Image(systemName: filmes > 0 ? "checkmark.circle.fill" : "video").font(.system(size: 64)).foregroundStyle(filmes > 0 ? .green : .secondary)
-            Text(filmes > 0 ? "\(filmes) hook\(filmes > 1 ? "s" : "") filmé\(filmes > 1 ? "s" : "") 💪" : hooks.isEmpty ? "Aucun hook à filmer pour l'instant" : "Rien de filmé cette fois")
+            Text(resultat)
                 .font(.title2.bold()).multilineTextAlignment(.center).foregroundStyle(.white)
             if filmes > 0 {
                 Text("Chacun va dans sa vidéo tout seul, et elle part à son heure.")
@@ -257,7 +287,7 @@ struct EcranHooks: View {
                 Text(r).font(.footnote).foregroundStyle(.orange).multilineTextAlignment(.center).padding(.horizontal, 30)
             }
             if !envois.colis.isEmpty {
-                HStack(spacing: 10) { ProgressView().tint(.white); Text(envois.colis.count > 1 ? "Encore \(envois.colis.count) à envoyer, garde l'appli ouverte" : "Le dernier part, garde l'appli ouverte") }.foregroundStyle(.white)
+                HStack(spacing: 10) { ProgressView().tint(.white); Text(enRoute) }.foregroundStyle(.white)
             } else if filmes > 0 {
                 Label("Tout est arrivé", systemImage: "checkmark").font(.headline).foregroundStyle(.green).accessibilityIdentifier("arrive")
             }

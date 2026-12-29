@@ -251,7 +251,8 @@ final class Camera: NSObject, ObservableObject {
         if c.isExposureModeSupported(.continuousAutoExposure) { c.exposureMode = .continuousAutoExposure }
         if c.isWhiteBalanceModeSupported(.continuousAutoWhiteBalance) { c.whiteBalanceMode = .continuousAutoWhiteBalance }
         let p = Camera.plage(c, flou: r.portrait)
-        c.videoZoomFactor = min(max(1 / c.displayVideoZoomFactorMultiplier, p.lowerBound), p.upperBound) // « 1× », comme à l'ouverture de l'appareil photo
+        let un: CGFloat = 1 / c.displayVideoZoomFactorMultiplier // « 1× », comme à l'ouverture de l'appareil photo
+        c.videoZoomFactor = min(max(un, p.lowerBound), p.upperBound)
         c.unlockForConfiguration()
 
         if r.portrait, #available(iOS 26.0, *), let e = entree, e.isCinematicVideoCaptureSupported { e.isCinematicVideoCaptureEnabled = true }
@@ -291,12 +292,15 @@ final class Camera: NSObject, ObservableObject {
 
     /// Jusqu'où il peut zoomer. Avec le flou, Apple réduit cette plage : en sortir pourrait fermer l'appli.
     private static func plage(_ c: AVCaptureDevice, flou: Bool) -> ClosedRange<CGFloat> {
-        var de = c.minAvailableVideoZoomFactor, a = min(c.maxAvailableVideoZoomFactor, 15 / c.displayVideoZoomFactorMultiplier)
+        let quinze: CGFloat = 15 / c.displayVideoZoomFactorMultiplier
+        var de: CGFloat = c.minAvailableVideoZoomFactor
+        var a: CGFloat = min(c.maxAvailableVideoZoomFactor, quinze)
         if flou, #available(iOS 26.0, *) {
             de = max(de, c.activeFormat.videoMinZoomFactorForCinematicVideo)
             a = min(a, c.activeFormat.videoMaxZoomFactorForCinematicVideo)
         }
-        return de...max(de, a)
+        a = max(de, a)
+        return de...a
     }
 
     /// 0,5× 1× 2× 5× : les vrais objectifs de l'iPhone, plus le 2× du grand capteur.
@@ -471,7 +475,8 @@ final class Camera: NSObject, ObservableObject {
         file.async { [weak self] in
             guard let self, let c = self.entree?.device, (try? c.lockForConfiguration()) != nil else { return }
             let unite = c.displayVideoZoomFactorMultiplier, p = Camera.plage(c, flou: flou)
-            let v = min(max(x / unite, p.lowerBound), p.upperBound)
+            let voulu: CGFloat = x / unite
+            let v: CGFloat = min(max(voulu, p.lowerBound), p.upperBound)
             c.videoZoomFactor = v
             c.unlockForConfiguration()
             DispatchQueue.main.async { self.zoom = v * unite }
@@ -622,7 +627,10 @@ final class Ecrivain {
     /// L'écriture s'est arrêtée en route : ce qui était déjà filmé s'ouvre quand même, à deux secondes près. On le garde.
     private func lisible(_ fini: @escaping (Bool) -> Void) {
         let u = film.outputURL
-        Task { fini(((try? await AVURLAsset(url: u).load(.duration).seconds) ?? 0) > 1) }
+        Task {
+            let duree = try? await AVURLAsset(url: u).load(.duration)
+            fini((duree?.seconds ?? 0) > 1)
+        }
     }
 }
 

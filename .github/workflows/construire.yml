@@ -18,7 +18,7 @@ jobs:
     env:
       # Xcode 26 : le flou portrait et le son en direct pendant le film n'existent pas avant. La 26.3 est sur les quatre Mac.
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
-    timeout-minutes: 45
+    timeout-minutes: 85
     steps:
       - uses: actions/checkout@v4
       - name: Outils
@@ -39,11 +39,11 @@ jobs:
         run: ./outils/xcodegen/bin/xcodegen generate
       - name: Compiler
         run: |
-          xcodebuild -project JarvisVoix.xcodeproj -scheme JarvisVoix -configuration Release \
-            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
+          bash essai/compiler.sh iphone build build/Build/Products/Release-iphoneos/JarvisVoix.app \
+            -project JarvisVoix.xcodeproj -scheme JarvisVoix -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
-            CURRENT_PROJECT_VERSION=${{ github.run_number }} build 2>&1 | grep -E "error:|warning: .*JarvisVoix/|BUILD" | sort -u | head -n 120 || true
-          test -d build/Build/Products/Release-iphoneos/JarvisVoix.app
+            CURRENT_PROJECT_VERSION=${{ github.run_number }}
       - name: Fichier .ipa
         run: |
           mkdir Payload

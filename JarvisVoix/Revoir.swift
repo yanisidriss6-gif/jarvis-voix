@@ -27,7 +27,8 @@ struct Lecteur: View {
             guard Essai.actif else { return }
             try? await Task.sleep(nanoseconds: 3_500_000_000)
             let s = lecteur?.currentTime().seconds ?? -1
-            await API.noter(["video": s.isFinite ? s : -1, "de": url.isFileURL ? "iPhone" : "Jarvis"])
+            let vu: Double = s.isFinite ? s : -1, de: String = url.isFileURL ? "iPhone" : "Jarvis"
+            await API.noter(["video": vu, "de": de])
         }
         #endif
     }

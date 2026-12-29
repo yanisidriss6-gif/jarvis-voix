@@ -8,10 +8,9 @@ dit() { echo "$(date +%T) $*" | tee -a $S/journal.txt; }
 # au_plus <secondes> <commande…> : un Mac lent ou un simulateur figé ne bloque jamais toute la fabrication.
 au_plus() { perl -e 'alarm shift; exec @ARGV' "$@"; }
 dit "fabrication pour le simulateur"
-xcodebuild -project JarvisVoix.xcodeproj -scheme JarvisVoix -configuration Debug -sdk iphonesimulator \
-  -destination 'generic/platform=iOS Simulator' -derivedDataPath simu CODE_SIGNING_ALLOWED=NO ONLY_ACTIVE_ARCH=NO ARCHS="$(uname -m)" build 2>&1 | grep -E "error:|warning: .*JarvisVoix/|BUILD" | sort -u | head -n 60 || true
 APP=simu/Build/Products/Debug-iphonesimulator/JarvisVoix.app
-test -d "$APP"
+bash essai/compiler.sh simu simu "$APP" -project JarvisVoix.xcodeproj -scheme JarvisVoix -configuration Debug -sdk iphonesimulator \
+  -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO ONLY_ACTIVE_ARCH=NO ARCHS="$(uname -m)"
 : > $S/jarvis.txt
 python3 -u essai/faux-jarvis.py >> $S/jarvis.txt 2>&1 &
 xcrun simctl list devices available | grep -E "iPhone|-- iOS" | head -n 30

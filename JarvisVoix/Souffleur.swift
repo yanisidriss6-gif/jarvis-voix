@@ -165,7 +165,10 @@ final class Souffleur: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
         let belles = AVSpeechSynthesisVoice.speechVoices().filter { v in
             v.language.hasPrefix("fr") && v.quality != .default && !v.identifier.contains("eloquence")
         }
-        func note(_ v: AVSpeechSynthesisVoice) -> Int { v.quality.rawValue * 2 + (v.language == "fr-FR" ? 1 : 0) }
+        func note(_ v: AVSpeechSynthesisVoice) -> Int {
+            let deFrance = v.language == "fr-FR" ? 1 : 0
+            return v.quality.rawValue * 2 + deFrance
+        }
         return belles.max { note($0) < note($1) } ?? AVSpeechSynthesisVoice(language: "fr-FR")
     }()
 

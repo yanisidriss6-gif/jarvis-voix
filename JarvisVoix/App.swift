@@ -20,7 +20,11 @@ struct JarvisVoixApp: App {
                 // ou jarvisvoix://hooks?projet=…&titre=…&phrase=… (celui de la vidéo qu'il regardait, puis les autres).
                 let infos = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
                 func info(_ n: String) -> String? { infos.first { $0.name == n }?.value }
-                if url.host == "hooks" { config.hook = info("projet").map { Hook(projet: $0, titre: info("titre") ?? "", phrase: info("phrase") ?? "") }; config.filmer = true }
+                if url.host == "hooks" {
+                    let titre = info("titre") ?? "", phrase = info("phrase") ?? ""
+                    if let projet = info("projet") { config.hook = Hook(projet: projet, titre: titre, phrase: phrase) } else { config.hook = nil }
+                    config.filmer = true
+                }
                 else if url.host == "filmer" { config.ouvrir = info("projet") }
                 else { _ = config.relier(url: url) }
             }
@@ -67,7 +71,11 @@ final class Config: ObservableObject {
         jeton = UserDefaults.standard.string(forKey: "jeton") ?? ""
         #if targetEnvironment(simulator)
         // Le faux iPhone qui vérifie l'appli parle à un faux Jarvis, sur la même machine.
-        if Essai.actif { adresse = "http://127.0.0.1:8099"; jeton = "essai"; filmer = Essai.demande("-hooks"); hook = Essai.demande("-refaire") ? Hook(projet: "essai-1", titre: "Un", phrase: "Si t'as un balcon, tu dois absolument connaître cette plante.") : filmer ? Hook(projet: "essai-2", titre: "", phrase: "") : nil }
+        if Essai.actif {
+            adresse = "http://127.0.0.1:8099"; jeton = "essai"; filmer = Essai.demande("-hooks")
+            if Essai.demande("-refaire") { hook = Hook(projet: "essai-1", titre: "Un", phrase: "Si t'as un balcon, tu dois absolument connaître cette plante.") }
+            else if filmer { hook = Hook(projet: "essai-2", titre: "", phrase: "") }
+        }
         #endif
     }
 
