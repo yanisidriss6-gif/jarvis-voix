@@ -16,8 +16,8 @@ targets:
         CFBundleDisplayName: Jarvis Voix
         CFBundleDevelopmentRegion: fr
         CFBundleLocalizations: [fr]
-        CFBundleShortVersionString: "1.2"
-        CFBundleVersion: "3"
+        CFBundleShortVersionString: "1.3"
+        CFBundleVersion: "4"
         NSMicrophoneUsageDescription: "Pour enregistrer ta voix et l'envoyer au Studio de Jarvis."
         NSCameraUsageDescription: "Pour filmer tes vidéos et les envoyer au Studio de Jarvis."
         NSSpeechRecognitionUsageDescription: "Pour que ton texte avance avec ta voix pendant que tu filmes. Tout reste dans ton iPhone."
