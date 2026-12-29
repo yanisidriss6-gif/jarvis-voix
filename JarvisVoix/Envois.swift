@@ -49,8 +49,11 @@ final class Envois: ObservableObject {
         colis = ((try? FileManager.default.contentsOfDirectory(at: dossier, includingPropertiesForKeys: nil)) ?? [])
             .compactMap { Colis($0) }.sorted { $0.le < $1.le }
         if colis.isEmpty { avance = 0 }
-        Veille.tenir("envois", !colis.isEmpty)
+        Veille.tenir("envois", aPartir > 0)
     }
+
+    /// Ce qui doit encore partir. Un fichier refusé par Jarvis attend son choix : il ne tient pas l'écran allumé et ne le relance pas.
+    var aPartir: Int { colis.count - nRefuses }
 
     func contient(_ projet: String) -> Bool { colis.contains { $0.projet == projet } }
     /// Combien de fichiers de cette vidéo sont encore en route.

@@ -43,7 +43,8 @@ struct ListeVideos: View {
             .task { retrouver(); await charger() }
             .onChange(of: phase) { _, p in
                 if p == .active { Rappel.enlever(); Task { await charger() } }
-                if p == .background, !envois.colis.isEmpty { Rappel.poser(envois.colis.count) }
+                // Il s'en va : même son dernier hook part tout de suite (il pourra toujours le refaire). Un rappel seulement s'il reste quelque chose.
+                if p == .background { envois.partir(); if envois.aPartir > 0 { Rappel.poser(envois.aPartir) } }
             }
             .onChange(of: envois.colis.isEmpty) { _, vide in if vide { Task { await charger() } } }
             .onChange(of: envois.lances) { Task { await charger() } }

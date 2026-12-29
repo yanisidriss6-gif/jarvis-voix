@@ -245,7 +245,9 @@ final class Tournage: ObservableObject {
     /// Ses prises d'avant, même celle qui tournait quand l'appli s'est fermée.
     private func retrouver() {
         let notees = (try? Data(contentsOf: carnet)).flatMap { try? JSONDecoder().decode([PriseFilmee].self, from: $0) } ?? []
-        let fichiers = ((try? FileManager.default.contentsOfDirectory(atPath: dossier.path)) ?? []).filter { $0.hasSuffix(".mov") && Int($0.dropLast(4)) != nil }
+        let tout = (try? FileManager.default.contentsOfDirectory(atPath: dossier.path)) ?? [], fichiers = tout.filter { $0.hasSuffix(".mov") && Int($0.dropLast(4)) != nil }
+        // Un collage interrompu (appli fermée, plus de place) : ses prises sont toujours là, ce fichier à moitié fait ne sert à rien.
+        for f in tout where f.hasPrefix("tout-") { try? FileManager.default.removeItem(at: dossier.appendingPathComponent(f)) }
         prises = notees.filter { fichiers.contains($0.fichier) }
         for f in fichiers where !notees.contains(where: { $0.fichier == f }) {
             let p = PriseFilmee(fichier: f, duree: 0, de: 0, dites: [])

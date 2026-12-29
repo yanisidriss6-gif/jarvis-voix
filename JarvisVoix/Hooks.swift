@@ -49,6 +49,8 @@ struct EcranHooks: View {
         .persistentSystemOverlays(.hidden)
         .onCameraCaptureEvent(isEnabled: charge && i < hooks.count && feuille == nil) { e in if e.phase == .ended { appuyer() } }
         .onChange(of: camera.filme) { _, f in if f { depuis = Date() } }
+        // Il a quitté l'appli un instant : son dernier hook est parti sans attendre, il n'est plus sur l'iPhone.
+        .onChange(of: envois.colis) { _, l in if let d = dernier, feuille == nil, !l.contains(where: { $0.url.lastPathComponent == d.clip.lastPathComponent }) { dernier = nil } }
         .sheet(item: $feuille) { f in
             switch f {
             case .video(let h): VoirVideo(hook: h) { passer() }

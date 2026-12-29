@@ -75,17 +75,19 @@ final class Souffleur: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
         dire(debut + p.texte) { [weak self] in self?.ecouter(p) }
     }
 
-    /// Il parle quand il veut : n'importe quel mot fait repartir.
+    /// Il parle quand il veut : n'importe quel mot fait repartir. Une chaise qui bouge n'est pas un mot ; mais s'il insiste
+    /// et que l'iPhone ne comprend pas, on repart quand même.
     private func attendre(_ t: String) {
         dire(t) { [weak self] in
             guard let self else { return }
             self.etat = .attend
-            self.ecoute.mots = nil
+            self.entendus = []
+            self.ecoute.mots = { [weak self] m in self?.entendus = m }
             self.ecoute.commencer()
             self.chaque { [weak self] in
                 guard let self else { return }
-                let v = self.ecoute.voix
-                if v.parle && v.silence > 0.5 { self.stop(); self.jouer() }
+                let v = self.ecoute.voix, compris = !self.entendus.isEmpty || !self.ecoute.reconnait || Essai.actif
+                if v.parle && v.silence > 0.5 && (compris || v.total > 1.5) { self.stop(); self.jouer() }
             }
         }
     }
@@ -157,16 +159,21 @@ final class Souffleur: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
 
     // MARK: sa voix
 
-    /// La plus belle voix française installée sur l'iPhone.
-    private static let laVoix = AVSpeechSynthesisVoice.speechVoices()
-        .filter { $0.language.hasPrefix("fr") }
-        .max { ($0.quality.rawValue, $0.language == "fr-FR" ? 1 : 0) < ($1.quality.rawValue, $1.language == "fr-FR" ? 1 : 0) }
+    /// La plus belle voix française installée sur l'iPhone. S'il n'en a téléchargé aucune, celle de l'iPhone : jamais une voix de robot
+    /// (Eloquence, pour l'accessibilité), qu'Apple range au même niveau que les autres.
+    private static let laVoix: AVSpeechSynthesisVoice? = {
+        let belles = AVSpeechSynthesisVoice.speechVoices().filter { v in
+            v.language.hasPrefix("fr") && v.quality != .default && !v.identifier.contains("eloquence")
+        }
+        func note(_ v: AVSpeechSynthesisVoice) -> Int { v.quality.rawValue * 2 + (v.language == "fr-FR" ? 1 : 0) }
+        return belles.max { note($0) < note($1) } ?? AVSpeechSynthesisVoice(language: "fr-FR")
+    }()
 
     private func dire(_ t: String, puis: @escaping () -> Void) {
         if etat != .fini { etat = .dit }
         apres = puis
         let u = AVSpeechUtterance(string: t)
-        u.voice = Souffleur.laVoix ?? AVSpeechSynthesisVoice(language: "fr-FR")
+        u.voice = Souffleur.laVoix
         u.rate = AVSpeechUtteranceDefaultSpeechRate * 1.04
         enCours = u
         if Essai.actif { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.speechSynthesizer(AVSpeechSynthesizer(), didFinish: u) }; return }
