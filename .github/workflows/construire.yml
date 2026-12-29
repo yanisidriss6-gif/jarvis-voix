@@ -33,7 +33,7 @@ jobs:
           ./fil essai/cas.json
       - name: Icone
         run: |
-          qlmanage -t -s 1024 -o . icon.svg >/dev/null 2>&1 || true
+          perl -e 'alarm shift; exec @ARGV' 90 qlmanage -t -s 1024 -o . icon.svg >/dev/null 2>&1 || true
           if [ -f icon.svg.png ]; then sips -s format png -z 1024 1024 icon.svg.png --out JarvisVoix/Assets.xcassets/AppIcon.appiconset/AppIcon.png >/dev/null; else echo "icone non generee"; fi
       - name: Projet Xcode
         run: ./outils/xcodegen/bin/xcodegen generate
