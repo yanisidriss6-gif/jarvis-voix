@@ -4,8 +4,12 @@
 # le réseau exprès. Chaque scène est gardée en vidéo, pour regarder tous les écrans comme lui les verra.
 set -e
 S=essai/sortie; mkdir -p $S
+dit() { echo "$(date +%T) $*" | tee -a $S/journal.txt; }
+# au_plus <secondes> <commande…> : un Mac lent ou un simulateur figé ne bloque jamais toute la fabrication.
+au_plus() { perl -e 'alarm shift; exec @ARGV' "$@"; }
+dit "fabrication pour le simulateur"
 xcodebuild -project JarvisVoix.xcodeproj -scheme JarvisVoix -configuration Debug -sdk iphonesimulator \
-  -destination 'generic/platform=iOS Simulator' -derivedDataPath simu CODE_SIGNING_ALLOWED=NO build 2>&1 | grep -E "error:|warning: .*JarvisVoix/|BUILD" | sort -u | head -n 60 || true
+  -destination 'generic/platform=iOS Simulator' -derivedDataPath simu CODE_SIGNING_ALLOWED=NO ONLY_ACTIVE_ARCH=NO ARCHS="$(uname -m)" build 2>&1 | grep -E "error:|warning: .*JarvisVoix/|BUILD" | sort -u | head -n 60 || true
 APP=simu/Build/Products/Debug-iphonesimulator/JarvisVoix.app
 test -d "$APP"
 python3 -u essai/faux-jarvis.py > $S/jarvis.txt 2>&1 &
@@ -13,24 +17,30 @@ xcrun simctl list devices available | grep -E "iPhone|-- iOS" | head -n 30
 # Un iPhone Pro sous iOS 26, comme le vrai (les Mac plus anciens proposent iOS 18 en premier).
 ID=$(xcrun simctl list devices available | awk '/^-- /{v=($0 ~ /iOS 26/)} v' | grep -E "iPhone 1[678] Pro \(" | head -n 1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
 test -n "$ID"
+dit "démarrage du faux iPhone"
 xcrun simctl boot "$ID"
-xcrun simctl bootstatus "$ID" -b > /dev/null
-xcrun simctl install "$ID" "$APP"
+au_plus 480 xcrun simctl bootstatus "$ID" -b > /dev/null
+dit "installation"
+au_plus 180 xcrun simctl install "$ID" "$APP"
 
-photo() { xcrun simctl io "$ID" screenshot "$S/$1.png" > /dev/null 2>&1; }
+photo() { au_plus 40 xcrun simctl io "$ID" screenshot "$S/$1.png" > /dev/null 2>&1 || dit "photo $1 ratée"; }
 # scene <nom> <secondes> <arguments de l'appli> : ouvre l'appli, la laisse jouer sa scène, la filme.
 scene() {
   local nom=$1 duree=$2; shift 2
-  xcrun simctl terminate "$ID" fr.yanis.jarvisvoix > /dev/null 2>&1 || true
+  dit "scène $nom"
+  au_plus 30 xcrun simctl terminate "$ID" fr.yanis.jarvisvoix > /dev/null 2>&1 || true
   echo "=== $nom" >> $S/jarvis.txt
   xcrun simctl io "$ID" recordVideo --codec h264 --force "$S/$nom.mov" > /dev/null 2>&1 & local film=$!
   sleep 2
-  xcrun simctl launch "$ID" fr.yanis.jarvisvoix -essai "$@"
+  au_plus 90 xcrun simctl launch "$ID" fr.yanis.jarvisvoix -essai "$@" || dit "$nom : lancement raté"
   sleep "$duree"
   photo "$nom-fin"
-  kill -INT $film; wait $film || true
+  kill -INT $film 2> /dev/null || true
+  for i in $(seq 25); do kill -0 $film 2> /dev/null || break; sleep 1; done
+  kill -9 $film 2> /dev/null && dit "$nom : film coupé de force" || true
+  wait $film 2> /dev/null || true
 }
-xcrun simctl launch "$ID" fr.yanis.jarvisvoix -essai   # premier lancement, toujours lent
+au_plus 120 xcrun simctl launch "$ID" fr.yanis.jarvisvoix -essai || dit "premier lancement raté"   # toujours lent
 sleep 25
 photo liste
 scene hooks 45 -hooks
@@ -38,4 +48,7 @@ scene facecam 75 -tournage
 scene facecam-arriere 58 -tournage -arriere
 scene youtube 62 -youtube
 scene youtube-avant 58 -youtube -avant
-curl -s http://127.0.0.1:8099/bilan | tee $S/bilan.json
+dit "fini"
+# Ce que l'appli a écrit si elle s'est arrêtée toute seule.
+cp ~/Library/Logs/DiagnosticReports/JarvisVoix* $S/ 2> /dev/null || true
+curl -s -m 20 http://127.0.0.1:8099/bilan | tee $S/bilan.json
