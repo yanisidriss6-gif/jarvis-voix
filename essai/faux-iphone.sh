@@ -10,7 +10,9 @@ APP=simu/Build/Products/Debug-iphonesimulator/JarvisVoix.app
 test -d "$APP"
 python3 -u essai/faux-jarvis.py > $S/jarvis.txt 2>&1 &
 xcrun simctl list devices available | grep -E "iPhone|-- iOS" | head -n 30
-ID=$(xcrun simctl list devices available | grep -E "iPhone 1[678] Pro \(" | head -n 1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
+# Un iPhone Pro sous iOS 26, comme le vrai (les Mac plus anciens proposent iOS 18 en premier).
+ID=$(xcrun simctl list devices available | awk '/^-- /{v=($0 ~ /iOS 26/)} v' | grep -E "iPhone 1[678] Pro \(" | head -n 1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
+test -n "$ID"
 xcrun simctl boot "$ID"
 xcrun simctl bootstatus "$ID" -b > /dev/null
 xcrun simctl install "$ID" "$APP"
