@@ -9,7 +9,9 @@ permissions:
   contents: write
 jobs:
   ipa:
-    runs-on: macos-26  # Xcode 26 : le flou portrait et le son en direct pendant le film n'existent pas avant
+    # Xcode 26 : le flou portrait et le son en direct pendant le film n'existent pas avant. Mac Intel : les Mac récents de GitHub
+    # manquent souvent (29/12 : 15 min d'attente puis abandon).
+    runs-on: macos-26-intel
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
