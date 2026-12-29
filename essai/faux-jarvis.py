@@ -35,7 +35,7 @@ def video(projet, titre, lignes, **plus):
 
 
 def a_tourner():
-    videos = [video("v1", "Des tomates sur ton balcon", TOMATES, sponsor=True, echeance="2027-01-04", conseil="Une seule prise, et garde tes ratés. Montre ton pot juste après « au moins trente centimètres »."), video("v2", "Un bon pain sans te fatiguer", [[t, None] for t in PAIN]),
+    videos = [video("v1", "Des tomates sur ton balcon", TOMATES, sponsor=True, echeance="2027-01-04", conseil="Mets ton tablier vert. Une seule prise, du début à la fin : si tu te trompes, reprends ta phrase et continue, garde tes ratés. Montre ton pot juste après « au moins trente centimètres »."), video("v2", "Un bon pain sans te fatiguer", [[t, None] for t in PAIN]),
               {"projet": "lecture", "titre": "Un texte à lire au micro", "script": "\n".join(PAIN), "sponsor": False, "echeance": None}]
     faits = [f["projet"] for f in longs]
     return {"videos": [v for v in videos if v["projet"] not in lances],

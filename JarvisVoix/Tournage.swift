@@ -306,13 +306,23 @@ final class Tournage: ObservableObject {
     /// Le faux iPhone tourne tout seul : il lit, se trompe, redit une phrase, coupe, refait, envoie.
     private func seul() async {
         func pause(_ s: Double) async { try? await Task.sleep(nanoseconds: UInt64(s * 1e9)) }
+        func filmer() async { appuyer(); await Essai.jusqua { enregistre } }
+        func arreter() async { guard enregistre else { return }; let n = prises.count; couper(); await Essai.jusqua { prises.count > n } } // le souffleur a pu couper avant
+        /// Ses prises partent, et on attend qu'elles soient chez Jarvis.
+        func donner() async {
+            await envoyer()
+            await Essai.jusqua(120) { !Envois.shared.contient(sujet.projet) }
+            await pause(4)
+        }
+        await Essai.jusqua { camera.prete }
         await pause(3)
         if Essai.demande("-avant") || Essai.demande("-arriere") { changerDeCamera(); await pause(2) }
-        appuyer()
+        await filmer()
         if souffle { // le souffleur déroule tout seul : une longue prise, puis une courte (YouTube : les deux sont collées)
-            await pause(24); couper(); await pause(2)
-            appuyer(); await pause(9); couper(); await pause(2)
-            await envoyer()
+            await pause(24); await arreter(); await pause(2)
+            await filmer(); await pause(9); await arreter(); await pause(2)
+            await donner()
+            await Essai.finie()
             return
         }
         await pause(1)
@@ -323,23 +333,31 @@ final class Tournage: ObservableObject {
             for m in n == 1 ? mots.dropLast(2) : mots[...] { dits.append(m); suivi.entendu(dits); await pause(0.27); regarder() }
             await pause(0.5)
         }
-        appuyer()
+        await arreter()
         await pause(3)
-        if !sujet.youtube { feuille = 1; await pause(3); feuille = 0; await pause(1.5); feuille = 2; await pause(4); feuille = 0; await pause(1.5) }
+        if !sujet.youtube {
+            feuille = 1; await pause(3); feuille = 0; await pause(1.5)
+            let vues = Essai.vues
+            feuille = 2; await Essai.jusqua { Essai.vues > vues }; await pause(1); feuille = 0; await pause(1.5)
+        }
         refaire()
         await pause(1.5)
         let retour = suivi.ligneALire ?? 9 // « Refaire » : le texte est revenu tout en haut
-        appuyer()
+        await filmer()
         await pause(1)
         dits = []
         for m in l.flatMap(Mots.simples) { dits.append(m); suivi.entendu(dits); await pause(0.2); regarder() }
         await pause(0.5)
-        appuyer()
+        await arreter()
         await pause(3)
         await API.noter(["texte": sujet.projet, "bas": pire, "haut": plusHaut, "refaire": retour, "fin": suivi.ligneALire ?? 9])
-        await envoyer()
-        await pause(5)
-        if !sujet.youtube { Envois.shared.monter(sujet.projet) }
+        await donner()
+        if !sujet.youtube {
+            Envois.shared.monter(sujet.projet)
+            await Essai.jusqua(120) { !Envois.shared.aMonter.contains(sujet.projet) }
+            await pause(2)
+        }
+        await Essai.finie()
     }
     #endif
 }

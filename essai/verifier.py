@@ -12,6 +12,8 @@ def voir(quoi, bon, detail=""):
     print("✓" if bon else "✗", quoi, detail)
 
 
+scenes = len([n for n in b.get("notes", []) if "scene" in n])
+voir("chaque scène est allée au bout", scenes == 8, "%d sur 8" % scenes)
 hooks = [h["projet"] for h in b["hooks"]]
 voir("celui de sa vidéo d'abord, puis les autres, chacun une seule fois", hooks[:3] == ["essai-2", "essai-1", "essai-3"], hooks)
 voir("un hook déjà fait peut être refait", hooks[3:] == ["essai-1"], hooks[3:])

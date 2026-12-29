@@ -125,14 +125,22 @@ struct EcranHooks: View {
         // Le faux iPhone appuie tout seul : filmer, couper, la suivante ; la 2e est refaite une fois.
         if Essai.actif {
             func pause(_ s: Double) async { try? await Task.sleep(nanoseconds: UInt64(s * 1e9)) }
-            await pause(4)
-            if let h = hooks.first, attendus.contains(h.projet) { feuille = .video(h); await pause(8); feuille = nil; await pause(1.5) }
-            var refaite = false
-            while i < hooks.count {
-                appuyer(); await pause(2.5); appuyer(); await pause(2.5)
-                if i == 1, let d = dernier { feuille = .clip(d.clip); await pause(5); feuille = nil; await pause(1.5) }
+            func voir(_ f: Feuille) async { let n = Essai.vues; feuille = f; await Essai.jusqua { Essai.vues > n }; await pause(1); feuille = nil; await pause(1.5) }
+            await pause(3)
+            if let h = hooks.first, attendus.contains(h.projet) { await voir(.video(h)) }
+            var refaite = false, tours = 0
+            while i < hooks.count, tours < 6 {
+                tours += 1
+                await Essai.jusqua { camera.prete }
+                appuyer(); await Essai.jusqua { camera.filme }; await pause(2.5)
+                let n = filmes
+                appuyer(); await Essai.jusqua { filmes > n }; await pause(1.5)
+                if i == 1, let d = dernier { await voir(.clip(d.clip)) }
                 if i == 2 && !refaite { refaite = true; refaire(); await pause(2.5) }
             }
+            await Essai.jusqua(120) { envois.colis.isEmpty } // le dernier part tout seul, quelques secondes après
+            await pause(2)
+            await Essai.finie()
         }
         #endif
     }

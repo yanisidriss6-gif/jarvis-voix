@@ -25,10 +25,11 @@ struct Lecteur: View {
         // Le faux iPhone dit s'il a vraiment vu des images avancer.
         .task {
             guard Essai.actif else { return }
-            try? await Task.sleep(nanoseconds: 3_500_000_000)
+            await Essai.jusqua(40) { (lecteur?.currentTime().seconds ?? 0) > 1.4 }
             let s = lecteur?.currentTime().seconds ?? -1
             let vu: Double = s.isFinite ? s : -1, de: String = url.isFileURL ? "iPhone" : "Jarvis"
             await API.noter(["video": vu, "de": de])
+            Essai.vues += 1
         }
         #endif
     }

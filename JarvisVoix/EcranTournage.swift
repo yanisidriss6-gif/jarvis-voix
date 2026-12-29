@@ -254,7 +254,7 @@ private struct Conseil: View {
             Image(systemName: "lightbulb.fill").foregroundStyle(Color.jaune)
             Text(texte).foregroundStyle(.white).fixedSize(horizontal: false, vertical: true)
         }
-        .font(.footnote.weight(.semibold))
+        .font(.subheadline.weight(.semibold))
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 18, style: .continuous))

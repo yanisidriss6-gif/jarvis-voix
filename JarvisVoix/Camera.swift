@@ -517,7 +517,12 @@ final class Camera: NSObject, ObservableObject {
 
     func couper() {
         #if targetEnvironment(simulator)
-        if Essai.actif { if let u = Essai.clip { Essai.film(vers: u, couche: couchee) }; filme = false; let f = fini; fini = nil; f?(Essai.clip); return }
+        if Essai.actif {
+            guard let u = Essai.clip else { return }
+            Essai.clip = nil
+            file.async { [weak self] in Essai.film(vers: u, couche: self?.couchee ?? false); self?.rendre(u) }
+            return
+        }
         #endif
         file.async { [weak self] in self?.arreterLeFilm() }
     }
@@ -681,22 +686,48 @@ enum Essai {
     static var parti = false
 
     #if targetEnvironment(simulator)
+    /// Combien de vidéos l'écran a vraiment montrées.
+    @MainActor static var vues = 0
+
+    /// Attend que ce soit vrai (`max` secondes au plus) : sur un Mac lent, la scène prend son temps au lieu de rater.
+    @MainActor static func jusqua(_ max: Double = 60, _ vrai: @MainActor () -> Bool) async {
+        let fin = Date().addingTimeInterval(max)
+        while !vrai(), Date() < fin, !Task.isCancelled { try? await Task.sleep(nanoseconds: 100_000_000) }
+    }
+
+    /// La scène est allée au bout : le Mac peut passer à la suivante.
+    static func finie() async { await API.noter(["scene": "finie"]) }
+
     /// Un vrai petit film (2 s, un son muet) : pour essayer le collage des prises sans caméra. Debout, il pèse 9,3 Mo : il part en plusieurs morceaux.
+    /// Écrit une seule fois de chaque sorte, puis recopié : l'encodeur d'un Mac lent peut rester muet.
     static func film(vers url: URL, couche: Bool) {
-        let (large, haut) = couche ? (320, 180) : (180, 320)
+        let modele = FileManager.default.temporaryDirectory.appendingPathComponent(couche ? "couche.mov" : "debout.mov")
+        for _ in 0..<3 where !FileManager.default.fileExists(atPath: modele.path) {
+            let essai = FileManager.default.temporaryDirectory.appendingPathComponent("en-cours.mov")
+            if ecrire(essai, couche: couche) { try? FileManager.default.moveItem(at: essai, to: modele) }
+        }
         try? FileManager.default.removeItem(at: url)
-        guard let w = try? AVAssetWriter(outputURL: url, fileType: .mov) else { return }
+        try? FileManager.default.copyItem(at: modele, to: url)
+    }
+
+    private static func ecrire(_ url: URL, couche: Bool) -> Bool {
+        let (large, haut) = couche ? (320, 180) : (180, 320), limite = Date().addingTimeInterval(20)
+        try? FileManager.default.removeItem(at: url)
+        guard let w = try? AVAssetWriter(outputURL: url, fileType: .mov) else { return false }
         let v = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: large, AVVideoHeightKey: haut])
         let s = AVAssetWriterInput(mediaType: .audio, outputSettings: [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 48_000, AVNumberOfChannelsKey: 1, AVEncoderBitRateKey: 64_000])
         let images = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: v, sourcePixelBufferAttributes: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA, kCVPixelBufferWidthKey as String: large, kCVPixelBufferHeightKey as String: haut])
         w.add(v); w.add(s)
-        w.startWriting()
+        guard w.startWriting(), let bassin = images.pixelBufferPool else { return false }
         w.startSession(atSourceTime: .zero)
         let f = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 48_000, channels: 1, interleaved: true)!
         for n in 0..<60 {
-            while !v.isReadyForMoreMediaData || !s.isReadyForMoreMediaData { usleep(2000) }
+            while !v.isReadyForMoreMediaData || !s.isReadyForMoreMediaData {
+                if Date() > limite { w.cancelWriting(); return false }
+                usleep(2000)
+            }
             var p: CVPixelBuffer?
-            CVPixelBufferPoolCreatePixelBuffer(nil, images.pixelBufferPool!, &p)
+            CVPixelBufferPoolCreatePixelBuffer(nil, bassin, &p)
             if let p { CVPixelBufferLockBaseAddress(p, []); memset(CVPixelBufferGetBaseAddress(p)!, Int32(60 + n * 2), CVPixelBufferGetDataSize(p)); CVPixelBufferUnlockBaseAddress(p, []); images.append(p, withPresentationTime: CMTime(value: CMTimeValue(n), timescale: 30)) }
             var b: CMSampleBuffer?, bloc: CMBlockBuffer?
             CMBlockBufferCreateWithMemoryBlock(allocator: nil, memoryBlock: nil, blockLength: 3200, blockAllocator: nil, customBlockSource: nil, offsetToData: 0, dataLength: 3200, flags: kCMBlockBufferAssureMemoryNowFlag, blockBufferOut: &bloc)
@@ -707,14 +738,16 @@ enum Essai {
         v.markAsFinished(); s.markAsFinished()
         let fin = DispatchSemaphore(value: 0)
         w.finishWriting { fin.signal() }
-        fin.wait()
-        guard !couche, let h = try? FileHandle(forWritingTo: url), let ici = try? h.seekToEnd() else { return }
+        guard fin.wait(timeout: .now() + 20) == .success, w.status == .completed else { return false }
+        if couche { return true }
+        guard let h = try? FileHandle(forWritingTo: url), let ici = try? h.seekToEnd() else { return false }
         let reste = UInt32(9_300_000 - Int(ici)) // une case vide à la fin, comme le format le permet
         var bout = withUnsafeBytes(of: reste.bigEndian) { Data($0) }
         bout.append(Data("free".utf8))
         bout.append(Data(count: Int(reste) - 8))
         try? h.write(contentsOf: bout)
         try? h.close()
+        return true
     }
     #endif
 }

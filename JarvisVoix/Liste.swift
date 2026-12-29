@@ -92,6 +92,7 @@ struct ListeVideos: View {
         if !Essai.parti, aFilmer == nil {
             if Essai.demande("-tournage") { Essai.parti = true; aFilmer = videos.first { $0.sujet != nil }?.sujet }
             if Essai.demande("-youtube") { Essai.parti = true; aFilmer = longues.first?.sujet }
+            if !Essai.parti, Essai.actif, !config.filmer { Essai.parti = true; Task { try? await Task.sleep(nanoseconds: 4_000_000_000); await Essai.finie() } }
         }
         #endif
     }

@@ -27,9 +27,17 @@ photo() { au_plus 40 xcrun simctl io "$ID" screenshot "$S/$1.png" > /dev/null 2>
 # reveillee <ligne> <secondes> : l'appli a parlé au faux Jarvis depuis cette ligne de son carnet. Sur un Mac lent, elle met parfois une minute à s'ouvrir.
 reveillee() { for i in $(seq "$2"); do tail -n +"$1" $S/jarvis.txt | grep -q "/api/appli/" && return 0; sleep 1; done; dit "l'appli n'a rien demandé en $2 s"; }
 ici() { echo $(($(wc -l < $S/jarvis.txt) + 1)); }
-# scene <nom> <secondes> <arguments de l'appli> : ouvre l'appli, la laisse jouer sa scène, la filme.
+# finie <ligne> <secondes> <nom> : l'appli dit elle-même que sa scène est terminée. Un Mac lent prend son temps ; une appli figée laisse
+# la trace de ce qu'elle était en train de faire.
+finie() {
+  for i in $(seq "$2"); do tail -n +"$1" $S/jarvis.txt | grep -q '"scene"' && return 0; sleep 1; done
+  dit "$3 : pas finie en $2 s"
+  local p; p=$(pgrep -f "JarvisVoix.app/JarvisVoix" | head -n 1)
+  test -z "$p" || au_plus 90 sample "$p" 3 -file "$S/pile-$3.txt" > /dev/null 2>&1 || true
+}
+# scene <nom> <arguments de l'appli> : ouvre l'appli, la laisse jouer sa scène jusqu'au bout, la filme.
 scene() {
-  local nom=$1 duree=$2; shift 2
+  local nom=$1; shift
   dit "scène $nom"
   au_plus 30 xcrun simctl terminate "$ID" fr.yanis.jarvisvoix > /dev/null 2>&1 || true
   echo "=== $nom" >> $S/jarvis.txt
@@ -39,7 +47,7 @@ scene() {
   # « terminate-running-process » : une appli restée ouverte garderait ses anciens arguments, et jouerait la mauvaise scène.
   au_plus 90 xcrun simctl launch --terminate-running-process "$ID" fr.yanis.jarvisvoix -essai "$@" || dit "$nom : lancement raté"
   reveillee "$ligne" 90
-  sleep "$duree"
+  finie "$ligne" 330 "$nom"
   photo "$nom-fin"
   kill -INT $film 2> /dev/null || true
   for i in $(seq 25); do kill -0 $film 2> /dev/null || break; sleep 1; done
@@ -48,22 +56,22 @@ scene() {
 }
 au_plus 180 xcrun simctl launch "$ID" fr.yanis.jarvisvoix -essai || dit "premier lancement raté"   # toujours lent
 reveillee 1 240
-sleep 12
+finie 1 90 liste
 photo liste
-scene hooks 64 -hooks
+scene hooks -hooks
 # Il touche « Refaire le hook » d'une vidéo qui en a déjà un.
-scene hook-refait 34 -hooks -refaire
-scene facecam 115 -tournage
-scene facecam-arriere 58 -tournage -arriere
+scene hook-refait -hooks -refaire
+scene facecam -tournage
+scene facecam-arriere -tournage -arriere
 # La liste après tout ça : une vidéo a déjà ses prises, il n'a plus qu'à la monter.
 au_plus 30 xcrun simctl terminate "$ID" fr.yanis.jarvisvoix > /dev/null 2>&1 || true
 L=$(ici)
 au_plus 90 xcrun simctl launch --terminate-running-process "$ID" fr.yanis.jarvisvoix -essai || dit "liste : lancement raté"
 reveillee "$L" 90
-sleep 12
+finie "$L" 90 liste-apres
 photo liste-apres
-scene youtube 62 -youtube
-scene youtube-avant 58 -youtube -avant
+scene youtube -youtube
+scene youtube-avant -youtube -avant
 dit "fini"
 # Ce que l'appli a écrit si elle s'est arrêtée toute seule.
 cp ~/Library/Logs/DiagnosticReports/JarvisVoix* $S/ 2> /dev/null || true

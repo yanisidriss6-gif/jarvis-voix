@@ -56,7 +56,9 @@ final class Souffleur: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
         minuteur?.invalidate()
         minuteur = nil
         apres = nil
-        voix.stopSpeaking(at: .immediate)
+        // Seulement s'il parle : sinon chaque fin de prise attendait la réponse du service de la voix, l'écran figé avec elle.
+        if enCours != nil, !Essai.actif { voix.stopSpeaking(at: .immediate) }
+        enCours = nil
         ecoute.arreter()
         if etat != .fini { etat = .pret }
     }
@@ -187,6 +189,7 @@ final class Souffleur: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
         // L'écho de la voix ne compte pas comme la sienne.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
             guard let self, self.enCours === u, let f = self.apres else { return }
+            self.enCours = nil
             self.apres = nil
             f()
         }
