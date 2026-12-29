@@ -21,7 +21,10 @@ voir("les prises sont entières", all(p["octets"] == 9_300_000 for p in b["prise
 voir("une seule vidéo YouTube par tournage", sorted(x["projet"] for x in b["longs"]) == ["long-1", "long-2"], [x["projet"] for x in b["longs"]])
 voir("le montage est lancé une fois", b["lances"] == ["v1"], b["lances"])
 voir("le réseau a bien été coupé en plein envoi", "hook" in b["coupes"] and "cam" in b["coupes"], b["coupes"])
-textes = b.get("notes", [])
+vus = [n for n in b.get("notes", []) if "video" in n]
+voir("la vidéo finie se regarde avant son hook", b.get("vues") == ["essai-1"] and any(n["de"] == "Jarvis" and n["video"] > 1 for n in vus), b.get("vues"))
+voir("ses clips se revoient dans l'iPhone", len([n for n in vus if n["de"] == "iPhone" and n["video"] > 0.5]) >= 2, [round(n["video"], 1) for n in vus])
+textes = [n for n in b.get("notes", []) if "texte" in n]
 voir("le texte a été suivi sur deux tournages", len(textes) == 2, len(textes))
 for n in textes:
     # En hauteurs de lettre depuis le haut du cadre : au-dessus de 0 son mot est coupé, au-delà de 4 ses yeux descendent.

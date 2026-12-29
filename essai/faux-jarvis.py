@@ -23,7 +23,8 @@ FERMETURE = [
 FORET = [{"t": t} for t in ["Été comme hiver, cette forêt reste verte.", "Les arbres y ont plus de trois cents ans.", "On y entend des pics, des mésanges et parfois un cerf.", "À la fin, il y a un lac où l'on peut se baigner."]]
 SORTIE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sortie")
 recus, hooks, prises, longs, lances = {}, [], [], [], []
-etat = {"coupes": [], "demandes": 0, "notes": []}
+etat = {"coupes": [], "demandes": 0, "notes": [], "vues": []}
+FILM = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "film.mp4"), "rb").read()  # une mire : la « vidéo finie » qu'il regarde avant son hook
 
 
 def video(projet, titre, lignes, **plus):
@@ -52,6 +53,19 @@ class H(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(b)
 
+    def film(self):  # par morceaux, comme le vrai : sans ça, un iPhone refuse de lire
+        m = (self.headers.get("Range") or "").replace("bytes=", "").split("-")
+        de = int(m[0]) if m[0] else 0
+        a = min(int(m[1]), len(FILM) - 1) if len(m) > 1 and m[1] else len(FILM) - 1
+        self.send_response(206 if m[0] else 200)
+        self.send_header("Content-Type", "video/mp4")
+        self.send_header("Accept-Ranges", "bytes")
+        if m[0]: self.send_header("Content-Range", "bytes %d-%d/%d" % (de, a, len(FILM)))
+        self.send_header("Content-Length", str(a - de + 1))
+        self.end_headers()
+        try: self.wfile.write(FILM[de:a + 1])
+        except OSError: pass  # il a fermé la vidéo
+
     def lire(self):
         u = urlparse(self.path)
         return u.path, {k: v[0] for k, v in parse_qs(u.query).items()}
@@ -63,6 +77,10 @@ class H(BaseHTTPRequestHandler):
             faits = [f["projet"] for f in hooks]
             return self.rendre(200, {"hooks": [h for h in HOOKS if h["projet"] not in faits]})
         if p == "/api/appli/scripts": return self.rendre(200, a_tourner())
+        if p == "/api/appli/video":
+            etat["vues"].append(q["projet"])
+            return self.rendre(200, {"url": "/f/essai/film.mp4"})
+        if p.startswith("/f/"): return self.film()
         if p == "/api/studio/envoi":
             e = q["envoi"]
             return self.rendre(200, {"recues": [], "octets": {"0": len(recus[e])} if e in recus else {}, "morceaux": True, "range": False, "fini": e in [x["envoi"] for x in prises]})

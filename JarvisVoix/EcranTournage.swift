@@ -294,31 +294,6 @@ private struct Depart: View {
     }
 }
 
-/// Revoir une prise avant de l'envoyer, et l'enlever si elle ne va pas.
-private struct Revoir: View {
-    let fichier: URL
-    let supprimer: () -> Void
-    @State private var lecteur: AVPlayer?
-    @State private var sur = false
-
-    var body: some View {
-        VStack(spacing: 16) {
-            if let l = lecteur { VideoPlayer(player: l).clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous)) }
-            Button { sur = true } label: { Label("Supprimer cette prise", systemImage: "trash").font(.headline).foregroundStyle(.red) }
-        }
-        .padding(16)
-        .background(Color.black)
-        .onAppear {
-            if !Oreillette.branchee { try? AVAudioSession.sharedInstance().overrideOutputAudioPort(.speaker) } // sinon le son sort tout bas, de l'écouteur
-            let l = AVPlayer(url: fichier)
-            lecteur = l
-            l.play()
-        }
-        .onDisappear { lecteur?.pause(); try? AVAudioSession.sharedInstance().overrideOutputAudioPort(.none) }
-        .confirmationDialog("Supprimer cette prise ?", isPresented: $sur, titleVisibility: .visible) { Button("Supprimer", role: .destructive) { supprimer() } }
-    }
-}
-
 /// La taille du texte, et la façon dont il avance.
 private struct ReglerTexte: View {
     @Binding var taille: Double

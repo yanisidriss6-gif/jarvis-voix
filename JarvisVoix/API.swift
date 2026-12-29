@@ -48,6 +48,7 @@ struct Sujet: Identifiable, Hashable {
 
 private struct ReponseListe: Decodable { let videos: [Video]; let longs: [Longue]? }
 private struct ReponseHooks: Decodable { let hooks: [Hook] }
+private struct ReponseLien: Decodable { let url: String }
 private struct ReponseMorceau: Decodable { let octets: Int?; let fini: Bool?; let enCours: Bool?; let erreur: String? }
 private struct ReponseEnvoi: Decodable { let recues: [Int]?; let octets: [String: Int]?; let fini: Bool? }
 private struct ReponsePrise: Decodable { let attendHook: Bool?; let erreur: String? }
@@ -107,6 +108,14 @@ enum API {
         let r = try JSONDecoder().decode(ReponseHooks.self, from: data).hooks
         garder("hooks", data)
         return r
+    }
+
+    /// La vidéo finie qui attend son hook : un lien pour le lecteur.
+    static func video(_ projet: String) async throws -> URL {
+        let (data, rep) = try await URLSession.shared.data(for: try requete("/api/appli/video?projet=\(encode(projet))"))
+        try verifier(data, rep)
+        guard let u = URL(string: Config.shared.adresse + (try JSONDecoder().decode(ReponseLien.self, from: data)).url) else { throw ErreurJarvis(message: "Vidéo introuvable") }
+        return u
     }
 
     /// Une panne, dite simplement.

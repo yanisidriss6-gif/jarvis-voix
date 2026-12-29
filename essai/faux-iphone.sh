@@ -51,7 +51,7 @@ au_plus 180 xcrun simctl launch "$ID" fr.yanis.jarvisvoix -essai || dit "premier
 reveillee 1 240
 sleep 12
 photo liste
-scene hooks 45 -hooks
+scene hooks 64 -hooks
 scene facecam 115 -tournage
 scene facecam-arriere 58 -tournage -arriere
 # La liste après tout ça : une vidéo a déjà ses prises, il n'a plus qu'à la monter.

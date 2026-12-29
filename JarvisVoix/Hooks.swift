@@ -25,10 +25,15 @@ struct EcranHooks: View {
     @State private var lance = false
     @State private var erreur: String?
     @State private var avis: String?       // ce clip-là n'est pas bon
+    @State private var feuille: Feuille?   // ce qu'il regarde
 
     /// Le clip en cours reste à l'écart : il ne rejoint l'envoi qu'une fois fini.
     private static let brouillon = FileManager.default.temporaryDirectory.appendingPathComponent("hook.mov")
     private struct Dernier { let i: Int; let clip: URL }
+    private enum Feuille: Identifiable {
+        case video(Hook), clip(URL)
+        var id: String { switch self { case .video(let h): return h.projet; case .clip(let u): return u.path } }
+    }
 
     var body: some View {
         ZStack {
@@ -40,8 +45,14 @@ struct EcranHooks: View {
         }
         .statusBarHidden(true)
         .persistentSystemOverlays(.hidden)
-        .onCameraCaptureEvent(isEnabled: charge && i < hooks.count) { e in if e.phase == .ended { appuyer() } }
+        .onCameraCaptureEvent(isEnabled: charge && i < hooks.count && feuille == nil) { e in if e.phase == .ended { appuyer() } }
         .onChange(of: camera.filme) { _, f in if f { depuis = Date() } }
+        .sheet(item: $feuille) { f in
+            switch f {
+            case .video(let h): VoirVideo(hook: h) { passer() }
+            case .clip(let u): RevoirClip(clip: u) { refaire() }
+            }
+        }
         .task { await ouvrir() }
         .onAppear { Veille.tenir("hooks", true) }
         .onDisappear {
@@ -66,9 +77,11 @@ struct EcranHooks: View {
         if Essai.actif {
             func pause(_ s: Double) async { try? await Task.sleep(nanoseconds: UInt64(s * 1e9)) }
             await pause(4)
+            feuille = .video(hooks[0]); await pause(8); feuille = nil; await pause(1.5)
             var refaite = false
             while i < hooks.count {
                 appuyer(); await pause(2.5); appuyer(); await pause(2.5)
+                if i == 1, let d = dernier { feuille = .clip(d.clip); await pause(5); feuille = nil; await pause(1.5) }
                 if i == 2 && !refaite { refaite = true; refaire(); await pause(2.5) }
             }
         }
@@ -94,6 +107,12 @@ struct EcranHooks: View {
                             .frame(maxWidth: .infinity)
                             .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
                             .accessibilityIdentifier("phrase")
+                        if !camera.filme {
+                            Button { feuille = .video(h) } label: {
+                                Label("Voir la vidéo", systemImage: "play.fill").font(.footnote.bold()).foregroundStyle(.white)
+                                    .padding(.horizontal, 14).frame(height: 38).background(.black.opacity(0.5), in: Capsule())
+                            }
+                        }
                         if let a = avis { Alerte(a) }
                     }
                     .padding(.horizontal, 26)
@@ -124,10 +143,13 @@ struct EcranHooks: View {
 
     private var barre: some View {
         HStack {
-            Button { refaire() } label: { Label("Refaire", systemImage: "arrow.uturn.backward").font(.subheadline.bold()) }
-                .opacity(dernier == nil || camera.filme ? 0 : 1)
-                .disabled(dernier == nil || camera.filme)
-                .frame(maxWidth: .infinity)
+            HStack(spacing: 10) {
+                if let d = dernier { Vignette(clip: d.clip) { feuille = .clip(d.clip) } }
+                Button { refaire() } label: { Label("Refaire", systemImage: "arrow.uturn.backward").font(.subheadline.bold()).lineLimit(1).fixedSize() }
+            }
+            .opacity(dernier == nil || camera.filme ? 0 : 1)
+            .disabled(dernier == nil || camera.filme)
+            .frame(maxWidth: .infinity)
 
             BoutonFilmer(filme: camera.filme, pret: camera.prete) { appuyer() }
 
@@ -196,8 +218,11 @@ struct EcranHooks: View {
                 Text("Chacun va dans sa vidéo tout seul, et elle part à son heure.")
                     .multilineTextAlignment(.center).foregroundStyle(.secondary).padding(.horizontal, 30)
             }
-            if dernier != nil {
-                Button { refaire() } label: { Label("Refaire le dernier", systemImage: "arrow.uturn.backward").font(.subheadline.bold()) }.foregroundStyle(.white)
+            if let d = dernier {
+                HStack(spacing: 14) {
+                    Vignette(clip: d.clip) { feuille = .clip(d.clip) }
+                    Button { refaire() } label: { Label("Refaire le dernier", systemImage: "arrow.uturn.backward").font(.subheadline.bold()) }.foregroundStyle(.white)
+                }
             }
             if let r = envois.refus {
                 Text(r).font(.footnote).foregroundStyle(.orange).multilineTextAlignment(.center).padding(.horizontal, 30)
@@ -215,7 +240,8 @@ struct EcranHooks: View {
         // Quelques secondes pour refaire le dernier, puis il part aussi.
         .task {
             if filmes > 0 { Rappel.permettre() }
-            try? await Task.sleep(nanoseconds: 6_000_000_000)
+            var reste = 6 // il le regarde : on attend qu'il ait fini
+            while reste > 0 { try? await Task.sleep(nanoseconds: 1_000_000_000); if Task.isCancelled { return }; if feuille == nil { reste -= 1 } }
             guard i >= hooks.count else { return }
             dernier = nil
             envois.partir()
