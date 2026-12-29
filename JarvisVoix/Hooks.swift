@@ -142,7 +142,11 @@ struct EcranHooks: View {
     }
 
     private func appuyer() {
-        if camera.filme { camera.couper(); return }
+        if camera.filme {
+            if let d = depuis, Date().timeIntervalSince(d) < 0.6 { return } // deux appuis trop vite : il filme, on ne coupe pas
+            camera.couper()
+            return
+        }
         guard i < hooks.count, !lance, camera.prete else { return }
         lance = true
         avis = nil

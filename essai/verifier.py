@@ -24,8 +24,8 @@ voir("le réseau a bien été coupé en plein envoi", "hook" in b["coupes"] and 
 textes = b.get("notes", [])
 voir("le texte a été suivi sur deux tournages", len(textes) == 2, len(textes))
 for n in textes:
-    # En hauteurs de lettre depuis le haut du cadre : au-dessus de 0 il ne voit plus son mot, au-delà de 4 ses yeux descendent.
-    voir("la ligne à lire reste en haut (%s)" % n["texte"], n["haut"] > -0.4 and n["bas"] < 4, "de %.1f à %.1f" % (n["haut"], n["bas"]))
+    # En hauteurs de lettre depuis le haut du cadre : au-dessus de 0 son mot est coupé, au-delà de 4 ses yeux descendent.
+    voir("la ligne à lire reste en haut (%s)" % n["texte"], n["haut"] > -0.1 and n["bas"] < 4, "de %.1f à %.1f" % (n["haut"], n["bas"]))
     voir("« Refaire » ramène le texte (%s)" % n["texte"], -0.1 < n["refaire"] < 1.8, "%.1f" % n["refaire"])
     voir("à la fin, il est revenu au début (%s)" % n["texte"], -0.1 < n["fin"] < 1.8, "%.1f" % n["fin"])
 print("Tout est bon" if not rates else "%d point(s) à revoir" % rates)

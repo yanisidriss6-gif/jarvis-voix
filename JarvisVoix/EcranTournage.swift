@@ -124,7 +124,7 @@ private struct SceneTournage: View {
     private func texte(hauteur h: CGFloat) -> some View {
         TexteQuiSuit(suivi: t.suivi, taille: couchee ? tailleCouchee : taille, hauteur: h)
             .frame(height: h)
-            .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.8), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom))
+            .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: min(0.2, VueTexte.fondu / max(h, 1))), .init(color: .black, location: 0.8), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom))
             .background(.black.opacity(0.5), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 

@@ -133,10 +133,19 @@ final class Suivi: NSObject, ObservableObject, UIScrollViewDelegate {
         for (k, p) in (vue?.phrases ?? []).enumerated() where premiers.indices.contains(k) { p.dire(mot + 1 - premiers[k]) }
     }
 
-    /// La ligne à lire se pose juste sous celle qu'il vient de dire, en haut du cadre.
+    /// En haut du cadre, toujours une ligne entière : celle qu'il vient de dire, puis la sienne dès qu'il arrive au bout.
+    /// Le prochain mot à dire ne sort donc jamais du cadre, et la suite est déjà sous ses yeux.
     private func defiler(anime: Bool) {
-        guard let v = vue, !phraseDe.isEmpty, !doigt, let ligne = haut(du: mot + 1 + (mot >= 0 ? avance : 0)) else { return }
-        let y = max(0, ligne - taille * 1.35)
+        guard let v = vue, !phraseDe.isEmpty, !doigt, let ici = haut(du: mot + 1), let bientot = haut(du: mot + 1 + (mot >= 0 ? avance : 0)) else { return }
+        var ligne = ici
+        if bientot < ici + 1 {
+            var k = mot
+            while k >= 0, let h = haut(du: k) {
+                if h < ici - 1 { ligne = h; break }
+                k -= 1
+            }
+        }
+        let y = ligne < taille ? 0 : ligne - VueTexte.fondu
         guard abs(y - v.contentOffset.y) > 3 else { return }
         let bouger = { v.contentOffset = CGPoint(x: 0, y: y) }
         if anime { UIView.animate(withDuration: 0.4, delay: 0, options: [.curveEaseInOut, .allowUserInteraction, .beginFromCurrentState], animations: bouger) } else { bouger() }
@@ -198,6 +207,8 @@ final class VueTexte: UIScrollView {
     /// La largeur a changé (écran qui s'ouvre, iPhone tourné) : le texte est à refaire.
     fileprivate var neuve: () -> Void = {}
     private var large: CGFloat = 0
+    /// Le haut du cadre s'efface sur cette hauteur : une ligne qui s'en va disparaît doucement, jamais coupée net.
+    static let fondu: CGFloat = 8
 
     fileprivate func ecrire(_ textes: [String], _ mots: [[NSRange]], taille: CGFloat) {
         phrases.forEach { $0.removeFromSuperview() }

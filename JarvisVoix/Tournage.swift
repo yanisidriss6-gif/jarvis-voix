@@ -138,7 +138,11 @@ final class Tournage: ObservableObject {
 
     /// Le gros bouton, ou le bouton de volume.
     func appuyer() {
-        if enregistre { couper(); return }
+        if enregistre {
+            if let d = depuis, Date().timeIntervalSince(d) < 0.6 { return } // deux appuis trop vite : il filme, on ne coupe pas
+            couper()
+            return
+        }
         guard camera.prete, !occupe else { return }
         erreur = nil
         guard camera.bienPose else { erreur = "Tourne l'iPhone à l'horizontale"; return }
@@ -288,9 +292,14 @@ final class Tournage: ObservableObject {
     #if targetEnvironment(simulator)
     /// La feuille que le faux iPhone ouvre (1 : le texte, 2 : revoir une prise).
     @Published private(set) var feuille = 0
-    private var pire = 0.0, plusHaut = 9.0
+    private var pire = 0.0, plusHaut = 9.0, avantCelle: Double?
 
-    private func regarder() { if let l = suivi.ligneALire { pire = max(pire, l); plusHaut = min(plusHaut, l) } }
+    /// Pendant un glissement, la ligne passe un instant ailleurs : seul compte ce qui dure deux mots de suite.
+    private func regarder() {
+        guard let l = suivi.ligneALire else { return }
+        if let a = avantCelle { pire = max(pire, min(a, l)); plusHaut = min(plusHaut, max(a, l)) }
+        avantCelle = l
+    }
 
     /// Le faux iPhone tourne tout seul : il lit, se trompe, redit une phrase, coupe, refait, envoie.
     private func seul() async {

@@ -12,7 +12,8 @@ xcodebuild -project JarvisVoix.xcodeproj -scheme JarvisVoix -configuration Debug
   -destination 'generic/platform=iOS Simulator' -derivedDataPath simu CODE_SIGNING_ALLOWED=NO ONLY_ACTIVE_ARCH=NO ARCHS="$(uname -m)" build 2>&1 | grep -E "error:|warning: .*JarvisVoix/|BUILD" | sort -u | head -n 60 || true
 APP=simu/Build/Products/Debug-iphonesimulator/JarvisVoix.app
 test -d "$APP"
-python3 -u essai/faux-jarvis.py > $S/jarvis.txt 2>&1 &
+: > $S/jarvis.txt
+python3 -u essai/faux-jarvis.py >> $S/jarvis.txt 2>&1 &
 xcrun simctl list devices available | grep -E "iPhone|-- iOS" | head -n 30
 # Un iPhone Pro sous iOS 26, comme le vrai (les Mac plus anciens proposent iOS 18 en premier).
 ID=$(xcrun simctl list devices available | awk '/^-- /{v=($0 ~ /iOS 26/)} v' | grep -E "iPhone 1[678] Pro \(" | head -n 1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
@@ -24,15 +25,21 @@ dit "installation"
 au_plus 180 xcrun simctl install "$ID" "$APP"
 
 photo() { au_plus 40 xcrun simctl io "$ID" screenshot "$S/$1.png" > /dev/null 2>&1 || dit "photo $1 ratée"; }
+# reveillee <ligne> <secondes> : l'appli a parlé au faux Jarvis depuis cette ligne de son carnet. Sur un Mac lent, elle met parfois une minute à s'ouvrir.
+reveillee() { for i in $(seq "$2"); do tail -n +"$1" $S/jarvis.txt | grep -q "/api/appli/" && return 0; sleep 1; done; dit "l'appli n'a rien demandé en $2 s"; }
+ici() { echo $(($(wc -l < $S/jarvis.txt) + 1)); }
 # scene <nom> <secondes> <arguments de l'appli> : ouvre l'appli, la laisse jouer sa scène, la filme.
 scene() {
   local nom=$1 duree=$2; shift 2
   dit "scène $nom"
   au_plus 30 xcrun simctl terminate "$ID" fr.yanis.jarvisvoix > /dev/null 2>&1 || true
   echo "=== $nom" >> $S/jarvis.txt
+  local ligne; ligne=$(ici)
   xcrun simctl io "$ID" recordVideo --codec h264 --force "$S/$nom.mov" > /dev/null 2>&1 & local film=$!
   sleep 2
-  au_plus 90 xcrun simctl launch "$ID" fr.yanis.jarvisvoix -essai "$@" || dit "$nom : lancement raté"
+  # « terminate-running-process » : une appli restée ouverte garderait ses anciens arguments, et jouerait la mauvaise scène.
+  au_plus 90 xcrun simctl launch --terminate-running-process "$ID" fr.yanis.jarvisvoix -essai "$@" || dit "$nom : lancement raté"
+  reveillee "$ligne" 90
   sleep "$duree"
   photo "$nom-fin"
   kill -INT $film 2> /dev/null || true
@@ -40,15 +47,18 @@ scene() {
   kill -9 $film 2> /dev/null && dit "$nom : film coupé de force" || true
   wait $film 2> /dev/null || true
 }
-au_plus 120 xcrun simctl launch "$ID" fr.yanis.jarvisvoix -essai || dit "premier lancement raté"   # toujours lent
-sleep 25
+au_plus 180 xcrun simctl launch "$ID" fr.yanis.jarvisvoix -essai || dit "premier lancement raté"   # toujours lent
+reveillee 1 240
+sleep 12
 photo liste
 scene hooks 45 -hooks
 scene facecam 115 -tournage
 scene facecam-arriere 58 -tournage -arriere
 # La liste après tout ça : une vidéo a déjà ses prises, il n'a plus qu'à la monter.
 au_plus 30 xcrun simctl terminate "$ID" fr.yanis.jarvisvoix > /dev/null 2>&1 || true
-au_plus 90 xcrun simctl launch "$ID" fr.yanis.jarvisvoix -essai || dit "liste : lancement raté"
+L=$(ici)
+au_plus 90 xcrun simctl launch --terminate-running-process "$ID" fr.yanis.jarvisvoix -essai || dit "liste : lancement raté"
+reveillee "$L" 90
 sleep 12
 photo liste-apres
 scene youtube 62 -youtube
