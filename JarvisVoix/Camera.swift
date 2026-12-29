@@ -183,6 +183,13 @@ final class Camera: NSObject, ObservableObject {
         session.beginConfiguration()
         do { try preparer(r) } catch { session.commitConfiguration(); throw error }
         session.commitConfiguration()
+        // Certains réglages ne sont acceptés qu'une fois la caméra en place : le flou demandé est vraiment là.
+        if r.portrait, #available(iOS 26.0, *), let e = entree, !e.isCinematicVideoCaptureEnabled, e.isCinematicVideoCaptureSupported {
+            session.beginConfiguration()
+            e.isCinematicVideoCaptureEnabled = true
+            session.commitConfiguration()
+            flou(r)
+        }
         encoder(r)
         if couchee, let c = entree?.device { DispatchQueue.main.async { self.suivreLeNiveau(c) } }
     }
@@ -243,8 +250,8 @@ final class Camera: NSObject, ObservableObject {
         if !r.portrait, c.isSmoothAutoFocusSupported { c.isSmoothAutoFocusEnabled = true } // la netteté glisse, elle ne saute pas
         if c.isExposureModeSupported(.continuousAutoExposure) { c.exposureMode = .continuousAutoExposure }
         if c.isWhiteBalanceModeSupported(.continuousAutoWhiteBalance) { c.whiteBalanceMode = .continuousAutoWhiteBalance }
-        let unite = c.displayVideoZoomFactorMultiplier
-        c.videoZoomFactor = min(max(1 / unite, c.minAvailableVideoZoomFactor), c.maxAvailableVideoZoomFactor) // « 1× », comme à l'ouverture de l'appareil photo
+        let p = Camera.plage(c, flou: r.portrait)
+        c.videoZoomFactor = min(max(1 / c.displayVideoZoomFactorMultiplier, p.lowerBound), p.upperBound) // « 1× », comme à l'ouverture de l'appareil photo
         c.unlockForConfiguration()
 
         if r.portrait, #available(iOS 26.0, *), let e = entree, e.isCinematicVideoCaptureSupported { e.isCinematicVideoCaptureEnabled = true }
@@ -280,6 +287,16 @@ final class Camera: NSObject, ObservableObject {
             if d.supportedPolarPatterns?.contains(.cardioid) == true { try? d.setPreferredPolarPattern(.cardioid) }
             try? m.setPreferredDataSource(d)
         }
+    }
+
+    /// Jusqu'où il peut zoomer. Avec le flou, Apple réduit cette plage : en sortir pourrait fermer l'appli.
+    private static func plage(_ c: AVCaptureDevice, flou: Bool) -> ClosedRange<CGFloat> {
+        var de = c.minAvailableVideoZoomFactor, a = min(c.maxAvailableVideoZoomFactor, 15 / c.displayVideoZoomFactorMultiplier)
+        if flou, #available(iOS 26.0, *) {
+            de = max(de, c.activeFormat.videoMinZoomFactorForCinematicVideo)
+            a = min(a, c.activeFormat.videoMaxZoomFactorForCinematicVideo)
+        }
+        return de...max(de, a)
     }
 
     /// 0,5× 1× 2× 5× : les vrais objectifs de l'iPhone, plus le 2× du grand capteur.
@@ -450,10 +467,11 @@ final class Camera: NSObject, ObservableObject {
 
     func zoomer(_ x: CGFloat) {
         if Essai.actif { zoom = min(max(x, 1), 5); return }
+        let flou = reglages.portrait
         file.async { [weak self] in
             guard let self, let c = self.entree?.device, (try? c.lockForConfiguration()) != nil else { return }
-            let unite = c.displayVideoZoomFactorMultiplier
-            let v = min(max(x / unite, c.minAvailableVideoZoomFactor), min(c.maxAvailableVideoZoomFactor, 15 / unite))
+            let unite = c.displayVideoZoomFactorMultiplier, p = Camera.plage(c, flou: flou)
+            let v = min(max(x / unite, p.lowerBound), p.upperBound)
             c.videoZoomFactor = v
             c.unlockForConfiguration()
             DispatchQueue.main.async { self.zoom = v * unite }
@@ -586,17 +604,25 @@ final class Ecrivain {
     }
 
     func image(_ b: CMSampleBuffer) {
+        guard film.status == .writing else { return } // un appel, une autre appli : l'iPhone a coupé l'écriture
         if !commence { film.startSession(atSourceTime: CMSampleBufferGetPresentationTimeStamp(b)); commence = true }
         if voieImage.isReadyForMoreMediaData { voieImage.append(b) }
     }
 
-    func son(_ b: CMSampleBuffer) { if commence, voieSon.isReadyForMoreMediaData { voieSon.append(b) } }
+    func son(_ b: CMSampleBuffer) { if film.status == .writing, commence, voieSon.isReadyForMoreMediaData { voieSon.append(b) } }
 
     func finir(_ fini: @escaping (Bool) -> Void) {
         guard commence else { film.cancelWriting(); fini(false); return }
+        guard film.status == .writing else { lisible(fini); return } // déjà coupée : finir une deuxième fois fermerait l'appli
         voieImage.markAsFinished()
         voieSon.markAsFinished()
-        film.finishWriting { [film] in fini(film.status == .completed) }
+        film.finishWriting { if self.film.status == .completed { fini(true) } else { self.lisible(fini) } }
+    }
+
+    /// L'écriture s'est arrêtée en route : ce qui était déjà filmé s'ouvre quand même, à deux secondes près. On le garde.
+    private func lisible(_ fini: @escaping (Bool) -> Void) {
+        let u = film.outputURL
+        Task { fini(((try? await AVURLAsset(url: u).load(.duration).seconds) ?? 0) > 1) }
     }
 }
 

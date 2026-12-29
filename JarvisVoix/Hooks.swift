@@ -94,8 +94,11 @@ struct EcranHooks: View {
     }
 
     private func ouvrir() async {
+        // La caméra s'allume pendant que la liste arrive : il n'attend pas l'une après l'autre.
+        let allumee = Task { await camera.demarrer() }
         await lister()
-        if !hooks.isEmpty { await camera.demarrer() }
+        await allumee.value
+        if hooks.isEmpty { camera.eteindre() }
         #if targetEnvironment(simulator)
         // Le faux iPhone appuie tout seul : filmer, couper, la suivante ; la 2e est refaite une fois.
         if Essai.actif {
