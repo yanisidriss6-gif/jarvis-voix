@@ -24,7 +24,10 @@ struct EcranHooks: View {
     @State private var depuis: Date?       // le film tourne vraiment depuis cet instant
     @State private var lance = false
     @State private var erreur: String?
+    @State private var avis: String?       // ce clip-là n'est pas bon
 
+    /// Le clip en cours reste à l'écart : il ne rejoint l'envoi qu'une fois fini.
+    private static let brouillon = FileManager.default.temporaryDirectory.appendingPathComponent("hook.mov")
     private struct Dernier { let i: Int; let clip: URL }
 
     var body: some View {
@@ -50,13 +53,13 @@ struct EcranHooks: View {
     }
 
     private func ouvrir() async {
-        do {
-            hooks = try await API.hooks().filter { !envois.contient($0.projet) }
-            charge = true
-        } catch {
-            erreur = error.localizedDescription
-            return
+        do { hooks = try await API.hooks() } catch {
+            // Pas de réseau : il filme quand même, tout part dès que ça revient.
+            hooks = API.gardes().hooks
+            if hooks.isEmpty { erreur = API.dire(error); return }
         }
+        hooks.removeAll { envois.contient($0.projet) }
+        charge = true
         if !hooks.isEmpty { await camera.demarrer() }
         #if targetEnvironment(simulator)
         // Le faux iPhone appuie tout seul : filmer, couper, la suivante ; la 2e est refaite une fois.
@@ -81,7 +84,7 @@ struct EcranHooks: View {
                 .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
                 .overlay(alignment: .top) {
                     VStack(spacing: 10) {
-                        Text(h.phrase)
+                        Text(Suivi.colle(h.phrase))
                             .font(.system(size: 29, weight: .heavy))
                             .minimumScaleFactor(0.7)
                             .multilineTextAlignment(.center)
@@ -91,12 +94,12 @@ struct EcranHooks: View {
                             .frame(maxWidth: .infinity)
                             .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
                             .accessibilityIdentifier("phrase")
-                        if camera.filme, let d = depuis { Chrono(depuis: d) }
+                        if let a = avis { Alerte(a) }
                     }
                     .padding(.horizontal, 26)
                     .padding(.top, 56)
                 }
-                .overlay(alignment: .bottom) { if !camera.filme { Reglettes(camera: camera).padding(.bottom, 14) } }
+                .overlay(alignment: .bottom) { Group { if !camera.filme { Reglettes(camera: camera) } else if let d = depuis { Chrono(depuis: d) } }.padding(.bottom, 14) }
                 .layoutPriority(1)
             Spacer(minLength: 0)
             barre
@@ -142,24 +145,25 @@ struct EcranHooks: View {
         if camera.filme { camera.couper(); return }
         guard i < hooks.count, !lance, camera.prete else { return }
         lance = true
-        let h = hooks[i], n = i
+        avis = nil
+        let h = hooks[i], n = i, le = Envois.maintenant
         // Il passe à la phrase suivante : celle d'avant lui va, elle part.
         dernier = nil
         envois.partir()
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-        camera.filmer(vers: envois.neuf(.hook, h.projet)) { clip in
+        camera.filmer(vers: EcranHooks.brouillon) { clip in
             let debut = depuis ?? Date()
             depuis = nil
             lance = false
-            guard let clip else { return }
             // Un appui par erreur n'est pas un hook.
-            guard Date().timeIntervalSince(debut) > 1.2 || Essai.actif else { envois.effacer(clip); return }
+            if clip != nil, Date().timeIntervalSince(debut) <= 1.2, !Essai.actif { return }
+            guard let clip, let range = try? envois.confier(clip, .hook, h.projet, le: le) else { avis = "Ce clip n'a pas pu s'enregistrer, refais-le"; return }
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
             camera.bilan { b in UserDefaults.standard.set(b, forKey: "bilan") }
-            dernier = Dernier(i: n, clip: clip)
+            dernier = Dernier(i: n, clip: range)
             filmes += 1
             i = n + 1
-            envois.partir(sauf: clip)
+            envois.partir(sauf: range)
         }
     }
 
@@ -195,7 +199,7 @@ struct EcranHooks: View {
                 Text(r).font(.footnote).foregroundStyle(.orange).multilineTextAlignment(.center).padding(.horizontal, 30)
             }
             if !envois.colis.isEmpty {
-                HStack(spacing: 10) { ProgressView().tint(.white); Text("Envoi : encore \(envois.colis.count), garde l'appli ouverte") }.foregroundStyle(.white)
+                HStack(spacing: 10) { ProgressView().tint(.white); Text(envois.colis.count > 1 ? "Encore \(envois.colis.count) à envoyer, garde l'appli ouverte" : "Le dernier part, garde l'appli ouverte") }.foregroundStyle(.white)
             } else if filmes > 0 {
                 Label("Tout est arrivé", systemImage: "checkmark").font(.headline).foregroundStyle(.green).accessibilityIdentifier("arrive")
             }
@@ -206,6 +210,7 @@ struct EcranHooks: View {
         }
         // Quelques secondes pour refaire le dernier, puis il part aussi.
         .task {
+            if filmes > 0 { Rappel.permettre() }
             try? await Task.sleep(nanoseconds: 6_000_000_000)
             guard i >= hooks.count else { return }
             dernier = nil

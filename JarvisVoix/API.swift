@@ -87,15 +87,30 @@ enum API {
         let (data, rep) = try await URLSession.shared.data(for: try requete("/api/appli/scripts"))
         try verifier(data, rep)
         let r = try JSONDecoder().decode(ReponseListe.self, from: data)
+        garder("videos", data)
         return (r.videos, r.longs ?? [])
     }
+
+    /// La dernière liste reçue : à l'écran tout de suite à l'ouverture, et sans réseau il peut quand même filmer.
+    static func gardes() -> (videos: [Video], longues: [Longue], hooks: [Hook]) {
+        let v = relu("videos", ReponseListe.self)
+        return (v?.videos ?? [], v?.longs ?? [], relu("hooks", ReponseHooks.self)?.hooks ?? [])
+    }
+    private static func place(_ nom: String) -> URL { FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("\(nom).json") }
+    private static func garder(_ nom: String, _ data: Data) { try? data.write(to: place(nom), options: .atomic) }
+    private static func relu<T: Decodable>(_ nom: String, _ t: T.Type) -> T? { (try? Data(contentsOf: place(nom))).flatMap { try? JSONDecoder().decode(t, from: $0) } }
 
     /// Les vidéos automatiques qui attendent son hook, dans l'ordre de son écran « Automatiques ».
     static func hooks() async throws -> [Hook] {
         let (data, rep) = try await URLSession.shared.data(for: try requete("/api/appli/hooks"))
         try verifier(data, rep)
-        return try JSONDecoder().decode(ReponseHooks.self, from: data).hooks
+        let r = try JSONDecoder().decode(ReponseHooks.self, from: data).hooks
+        garder("hooks", data)
+        return r
     }
+
+    /// Une panne, dite simplement.
+    static func dire(_ e: Error) -> String { e is URLError ? "Jarvis ne répond pas : regarde ton réseau, ou si le PC est allumé." : e.localizedDescription }
 
     // MARK: une vidéo, par morceaux
 
@@ -156,6 +171,15 @@ enum API {
         }
         try verifier(data, rep)
     }
+
+    #if targetEnvironment(simulator)
+    /// Ce que le faux iPhone a mesuré sur ses écrans, pour le faux Jarvis.
+    static func noter(_ n: [String: Any]) async {
+        guard var r = try? requete("/api/appli/ping", methode: "POST") else { return }
+        r.httpBody = try? JSONSerialization.data(withJSONObject: ["note": n])
+        _ = try? await URLSession.shared.data(for: r)
+    }
+    #endif
 
     static func ping() async {
         guard Config.shared.relie, var r = try? requete("/api/appli/ping", methode: "POST") else { return }

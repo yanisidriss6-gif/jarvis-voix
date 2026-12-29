@@ -23,7 +23,7 @@ FERMETURE = [
 FORET = [{"t": t} for t in ["Été comme hiver, cette forêt reste verte.", "Les arbres y ont plus de trois cents ans.", "On y entend des pics, des mésanges et parfois un cerf.", "À la fin, il y a un lac où l'on peut se baigner."]]
 SORTIE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sortie")
 recus, hooks, prises, longs, lances = {}, [], [], [], []
-etat = {"coupes": [], "demandes": 0}
+etat = {"coupes": [], "demandes": 0, "notes": []}
 
 
 def video(projet, titre, lignes, **plus):
@@ -81,6 +81,9 @@ class H(BaseHTTPRequestHandler):
         sortes = {"/api/studio/autos/hooks": ("hook", "de", "total"), "/api/studio/facecam": ("cam", "debut", "taille"), "/api/long/morceau": ("long", "de", "total")}
         if p not in sortes:
             print("POST", p, corps[:400])
+            try: note = json.loads(corps or b"{}").get("note")
+            except ValueError: note = None
+            if note: etat["notes"].append(note)
             return self.rendre(200, {"ok": True})
         sorte, k_de, k_total = sortes[p]
         etat["demandes"] += 1
@@ -104,7 +107,7 @@ class H(BaseHTTPRequestHandler):
             prises.append(fiche)
             return self.rendre(200, {"ok": True, "fini": True, "prises": len(prises), "attendHook": False})
         longs.append(fiche)
-        with open(os.path.join(SORTIE, "youtube.mov"), "wb") as f: f.write(b)  # deux prises collées : relu ensuite avec ffprobe
+        with open(os.path.join(SORTIE, "recu-" + q["projet"] + ".mov"), "wb") as f: f.write(b)  # deux prises collées : relu ensuite avec ffprobe
         return self.rendre(200, {"fini": True, "nom": "visage.mov", "octets": len(b)})
 
 

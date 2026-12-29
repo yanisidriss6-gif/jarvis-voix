@@ -1,6 +1,7 @@
 name: JarvisVoix
 options:
   bundleIdPrefix: fr.yanis
+  developmentLanguage: fr
   deploymentTarget:
     iOS: "18.0"
 targets:
@@ -13,6 +14,8 @@ targets:
       path: JarvisVoix/Info.plist
       properties:
         CFBundleDisplayName: Jarvis Voix
+        CFBundleDevelopmentRegion: fr
+        CFBundleLocalizations: [fr]
         CFBundleShortVersionString: "1.2"
         CFBundleVersion: "3"
         NSMicrophoneUsageDescription: "Pour enregistrer ta voix et l'envoyer au Studio de Jarvis."

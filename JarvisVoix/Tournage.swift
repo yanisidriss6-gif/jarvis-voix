@@ -27,6 +27,7 @@ enum ReglagesTexte {
 /// Chaque prise est écrite sur l'iPhone pendant qu'il filme : appli fermée ou téléphone éteint, elle est toujours là.
 @MainActor
 final class Tournage: ObservableObject {
+    struct Parti: Equatable { let prises: Int; let dites: Set<Int> }
     let sujet: Sujet
     let camera: Camera
     let suivi = Suivi()
@@ -36,9 +37,9 @@ final class Tournage: ObservableObject {
     @Published private(set) var prises: [PriseFilmee] = []
     @Published private(set) var depuis: Date?          // le film tourne vraiment depuis cet instant
     @Published private(set) var occupe = false         // une prise s'ouvre ou se ferme
-    @Published private(set) var parti: Int?            // combien de prises viennent de partir chez Jarvis
+    @Published private(set) var parti: Parti?          // ses prises viennent de partir chez Jarvis
     @Published var erreur: String?
-    /// « Mes passages » : seulement les lignes marquées face caméra dans le Studio.
+    /// « Seulement face cam » : seulement les lignes marquées face caméra dans le Studio.
     @Published var seulementMoi = false { didSet { if seulementMoi != oldValue { UserDefaults.standard.set(seulementMoi, forKey: "seulementMoi"); montrer() } } }
 
     private let dossier: URL
@@ -52,8 +53,7 @@ final class Tournage: ObservableObject {
         sujet = s
         camera = Camera(ecouter: true, couchee: s.youtube)
         souffleur = Souffleur(ecoute: ecoute)
-        dossier = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("camera").appendingPathComponent(s.projet.replacingOccurrences(of: "/", with: "-"))
+        dossier = Tournage.dossier(s.projet)
         try? FileManager.default.createDirectory(at: dossier, withIntermediateDirectories: true)
         seulementMoi = melange && UserDefaults.standard.bool(forKey: "seulementMoi")
         retrouver()
@@ -61,6 +61,15 @@ final class Tournage: ObservableObject {
         abonne = camera.$filme.removeDuplicates().dropFirst().sink { [weak self] f in
             DispatchQueue.main.async { if f { self?.partie() } }
         }
+    }
+
+    private static func dossier(_ projet: String) -> URL {
+        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("camera").appendingPathComponent(projet.replacingOccurrences(of: "/", with: "-"))
+    }
+
+    /// Combien de prises de cette vidéo sont filmées mais pas encore envoyées.
+    static func gardees(_ projet: String) -> Int {
+        ((try? FileManager.default.contentsOfDirectory(atPath: dossier(projet).path)) ?? []).filter { $0.hasSuffix(".mov") && Int($0.dropLast(4)) != nil }.count
     }
 
     /// Le script mélange des lignes face caméra et des lignes à dire au micro.
@@ -252,7 +261,7 @@ final class Tournage: ObservableObject {
         guard !prises.isEmpty, !occupe, !enregistre else { return }
         occupe = true
         defer { occupe = false }
-        let combien = prises.count
+        let bilan = Parti(prises: prises.count, dites: Set(prises.flatMap(\.dites)))
         do {
             if sujet.youtube {
                 var f = url(prises[0])
@@ -272,11 +281,17 @@ final class Tournage: ObservableObject {
             garder()
             Envois.shared.partir()
             fermer()
-            parti = combien
+            parti = bilan
         } catch { erreur = "Tes prises sont gardées, mais l'envoi n'a pas pu partir : \(error.localizedDescription)" }
     }
 
     #if targetEnvironment(simulator)
+    /// La feuille que le faux iPhone ouvre (1 : le texte, 2 : revoir une prise).
+    @Published private(set) var feuille = 0
+    private var pire = 0.0, plusHaut = 9.0
+
+    private func regarder() { if let l = suivi.ligneALire { pire = max(pire, l); plusHaut = min(plusHaut, l) } }
+
     /// Le faux iPhone tourne tout seul : il lit, se trompe, redit une phrase, coupe, refait, envoie.
     private func seul() async {
         func pause(_ s: Double) async { try? await Task.sleep(nanoseconds: UInt64(s * 1e9)) }
@@ -294,19 +309,23 @@ final class Tournage: ObservableObject {
         var dits: [String] = []
         for (n, p) in [l.first, l.dropFirst().first, l.dropFirst().first, l.dropFirst(2).first].compactMap({ $0 }).enumerated() {
             let mots = Mots.simples(p)
-            for m in n == 1 ? mots.dropLast(2) : mots[...] { dits.append(m); suivi.entendu(dits); await pause(0.27) }
+            for m in n == 1 ? mots.dropLast(2) : mots[...] { dits.append(m); suivi.entendu(dits); await pause(0.27); regarder() }
             await pause(0.5)
         }
         appuyer()
         await pause(3)
+        if !sujet.youtube { feuille = 1; await pause(3); feuille = 0; await pause(1.5); feuille = 2; await pause(4); feuille = 0; await pause(1.5) }
         refaire()
         await pause(1.5)
+        let retour = suivi.ligneALire ?? 9 // « Refaire » : le texte est revenu tout en haut
         appuyer()
         await pause(1)
         dits = []
-        for m in l.flatMap(Mots.simples) { dits.append(m); suivi.entendu(dits); await pause(0.2) }
+        for m in l.flatMap(Mots.simples) { dits.append(m); suivi.entendu(dits); await pause(0.2); regarder() }
+        await pause(0.5)
         appuyer()
         await pause(3)
+        await API.noter(["texte": sujet.projet, "bas": pire, "haut": plusHaut, "refaire": retour, "fin": suivi.ligneALire ?? 9])
         await envoyer()
         await pause(5)
         if !sujet.youtube { Envois.shared.monter(sujet.projet) }
@@ -343,8 +362,10 @@ enum Film {
 /// La place qui reste sur l'iPhone.
 enum Place {
     static var libre: Int64 {
-        let v = try? URL(fileURLWithPath: NSHomeDirectory()).resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
-        return v?.volumeAvailableCapacityForImportantUsage ?? .max
+        let v = try? URL(fileURLWithPath: NSHomeDirectory()).resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey])
+        // L'iPhone répond parfois 0 à la première question : on prend alors la place brute, sans ce qu'il pourrait encore vider.
+        let l = max(v?.volumeAvailableCapacityForImportantUsage ?? 0, Int64(v?.volumeAvailableCapacity ?? 0))
+        return l > 0 ? l : .max
     }
     /// Combien de minutes il peut encore filmer avec ces réglages.
     static func minutes(_ r: ReglagesCamera) -> Int {

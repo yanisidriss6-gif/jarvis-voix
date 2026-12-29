@@ -1,5 +1,6 @@
 import Foundation
 import UIKit
+import UserNotifications
 
 /// Tout ce qui part chez Jarvis : ses hooks, ses prises face caméra, ses vidéos YouTube. Chaque fichier attend dans l'appli, part
 /// par morceaux, l'un après l'autre, et reprend au même endroit (réseau coupé, appli fermée). Il n'est effacé de l'iPhone
@@ -30,8 +31,8 @@ final class Envois: ObservableObject {
     @Published private(set) var lances = 0
 
     private var enRoute = false
-    private var garde: URL?                 // le dernier hook : il peut encore le refaire
-    private var refuses: Set<URL> = []
+    private var garde: String?              // le dernier hook : il peut encore le refaire
+    private var refuses: Set<String> = []   // par leur nom : l'iPhone écrit le même chemin de deux façons
     private var fond = UIBackgroundTaskIdentifier.invalid
     private let dossier: URL
 
@@ -42,7 +43,6 @@ final class Envois: ObservableObject {
         compter()
     }
 
-    func neuf(_ g: Genre, _ projet: String, le: Int = Envois.maintenant) -> URL { dossier.appendingPathComponent("\(le)~\(g.rawValue)~\(projet).mov") }
     nonisolated static var maintenant: Int { Int(Date().timeIntervalSince1970 * 1000) }
 
     private func compter() {
@@ -58,16 +58,18 @@ final class Envois: ObservableObject {
 
     func effacer(_ f: URL) {
         try? FileManager.default.removeItem(at: f)
-        if garde == f { garde = nil }
+        if garde == f.lastPathComponent { garde = nil }
         compter()
     }
 
-    /// Une prise finie rejoint la file (déplacée d'un coup, jamais copiée).
-    func confier(_ f: URL, _ g: Genre, _ projet: String, le: Int) throws {
-        let vers = neuf(g, projet, le: le)
+    /// Une prise finie rejoint la file (déplacée d'un coup, jamais copiée). Un film en cours n'y entre jamais : il partirait à moitié.
+    @discardableResult
+    func confier(_ f: URL, _ g: Genre, _ projet: String, le: Int) throws -> URL {
+        let vers = dossier.appendingPathComponent("\(le)~\(g.rawValue)~\(projet).mov")
         try? FileManager.default.removeItem(at: vers)
         try FileManager.default.moveItem(at: f, to: vers)
         compter()
+        return vers
     }
 
     func monter(_ projet: String) {
@@ -83,7 +85,7 @@ final class Envois: ObservableObject {
 
     /// Envoie tout, sauf le dernier hook tant qu'il peut le refaire.
     func partir(sauf dernier: URL? = nil) {
-        garde = dernier
+        garde = dernier?.lastPathComponent
         compter()
         guard !enRoute, Config.shared.relie else { return }
         enRoute = true
@@ -111,7 +113,7 @@ final class Envois: ObservableObject {
         }
         while true {
             compter()
-            if let c = colis.first(where: { $0.url != garde && !refuses.contains($0.url) }) {
+            if let c = colis.first(where: { $0.url.lastPathComponent != garde && !refuses.contains($0.url.lastPathComponent) }) {
                 avance = 0
                 do {
                     try await API.envoyer(c) { x in Task { @MainActor in self.avance = x } }
@@ -120,7 +122,7 @@ final class Envois: ObservableObject {
                     refus = nil
                 } catch let e as RefusJarvis {
                     // Jarvis a répondu non (vidéo déjà partie, en train d'être montée) : on le dit, on réessaie à la prochaine ouverture.
-                    refuses.insert(c.url)
+                    refuses.insert(c.url.lastPathComponent)
                     refus = e.message
                 } catch { await souffler() }
             } else if let p = aMonter.first(where: { !contient($0) }) {
@@ -134,11 +136,44 @@ final class Envois: ObservableObject {
                     essais[p, default: 0] += 1
                     if e.plusTard, essais[p]! < 4 { try? await Task.sleep(nanoseconds: 30_000_000_000) } else { oublierMontage(p); refus = e.message }
                 } catch { await souffler() }
-            } else { return }
+            } else {
+                if colis.isEmpty { Rappel.enlever() }
+                return
+            }
         }
     }
 
     func reessayer() { refuses = []; refus = nil; partir() }
+
+    /// Combien de fichiers Jarvis a refusés (vidéo déjà partie…).
+    var nRefuses: Int { colis.filter { refuses.contains($0.url.lastPathComponent) }.count }
+    /// Il n'en veut plus : c'est lui qui le dit, jamais l'appli.
+    func jeterLesRefuses() {
+        for c in colis where refuses.contains(c.url.lastPathComponent) { try? FileManager.default.removeItem(at: c.url) }
+        refuses = []
+        refus = nil
+        compter()
+    }
+}
+
+/// Il quitte l'appli avant la fin d'un envoi : un rappel trois minutes après, pour que rien ne reste dans l'iPhone sans qu'il le sache.
+enum Rappel {
+    /// Demandé une seule fois, à la fin d'un tournage, jamais pendant.
+    static func permettre() { if !Essai.actif { UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in } } }
+
+    static func poser(_ n: Int) {
+        let c = UNMutableNotificationContent()
+        c.title = n > 1 ? "\(n) vidéos attendent dans ton iPhone" : "Une vidéo attend dans ton iPhone"
+        c.body = n > 1 ? "Ouvre Jarvis Voix une minute, elles partent toutes seules." : "Ouvre Jarvis Voix une minute, elle part toute seule."
+        c.sound = .default
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "envois", content: c, trigger: UNTimeIntervalNotificationTrigger(timeInterval: 180, repeats: false)))
+    }
+
+    static func enlever() {
+        let c = UNUserNotificationCenter.current()
+        c.removePendingNotificationRequests(withIdentifiers: ["envois"])
+        c.removeDeliveredNotifications(withIdentifiers: ["envois"])
+    }
 }
 
 /// L'écran reste allumé tant que quelqu'un en a besoin (il filme, une vidéo part).

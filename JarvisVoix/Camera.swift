@@ -467,7 +467,7 @@ final class Camera: NSObject, ObservableObject {
 
     func filmer(vers url: URL, fini: @escaping (URL?) -> Void) {
         #if targetEnvironment(simulator)
-        if Essai.actif { filme = true; self.fini = fini; Essai.clip = url; if couchee { Essai.film(vers: url) } else { try? Data(count: 9_300_000).write(to: url) }; return }
+        if Essai.actif { filme = true; self.fini = fini; Essai.clip = url; try? Data(count: 4_000_000).write(to: url); return }
         #endif
         let debit = reglages.qualite.debit, angle = self.angle
         file.async { [weak self] in
@@ -493,7 +493,9 @@ final class Camera: NSObject, ObservableObject {
     }
 
     func couper() {
-        if Essai.actif { filme = false; let f = fini; fini = nil; f?(Essai.clip); return }
+        #if targetEnvironment(simulator)
+        if Essai.actif { if let u = Essai.clip { Essai.film(vers: u, couche: couchee) }; filme = false; let f = fini; fini = nil; f?(Essai.clip); return }
+        #endif
         file.async { [weak self] in self?.arreterLeFilm() }
     }
 
@@ -645,13 +647,14 @@ enum Essai {
     static var parti = false
 
     #if targetEnvironment(simulator)
-    /// Un vrai petit film (2 s, du vert, un son muet) : pour essayer le collage des prises sans caméra.
-    static func film(vers url: URL) {
+    /// Un vrai petit film (2 s, un son muet) : pour essayer le collage des prises sans caméra. Debout, il pèse 9,3 Mo : il part en plusieurs morceaux.
+    static func film(vers url: URL, couche: Bool) {
+        let (large, haut) = couche ? (320, 180) : (180, 320)
         try? FileManager.default.removeItem(at: url)
         guard let w = try? AVAssetWriter(outputURL: url, fileType: .mov) else { return }
-        let v = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 320, AVVideoHeightKey: 180])
+        let v = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: large, AVVideoHeightKey: haut])
         let s = AVAssetWriterInput(mediaType: .audio, outputSettings: [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 48_000, AVNumberOfChannelsKey: 1, AVEncoderBitRateKey: 64_000])
-        let images = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: v, sourcePixelBufferAttributes: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA, kCVPixelBufferWidthKey as String: 320, kCVPixelBufferHeightKey as String: 180])
+        let images = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: v, sourcePixelBufferAttributes: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA, kCVPixelBufferWidthKey as String: large, kCVPixelBufferHeightKey as String: haut])
         w.add(v); w.add(s)
         w.startWriting()
         w.startSession(atSourceTime: .zero)
@@ -671,6 +674,13 @@ enum Essai {
         let fin = DispatchSemaphore(value: 0)
         w.finishWriting { fin.signal() }
         fin.wait()
+        guard !couche, let h = try? FileHandle(forWritingTo: url), let ici = try? h.seekToEnd() else { return }
+        let reste = UInt32(9_300_000 - Int(ici)) // une case vide à la fin, comme le format le permet
+        var bout = withUnsafeBytes(of: reste.bigEndian) { Data($0) }
+        bout.append(Data("free".utf8))
+        bout.append(Data(count: Int(reste) - 8))
+        try? h.write(contentsOf: bout)
+        try? h.close()
     }
     #endif
 }

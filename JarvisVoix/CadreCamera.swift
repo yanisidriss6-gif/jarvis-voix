@@ -191,6 +191,17 @@ struct BoutonFilmer: View {
     }
 }
 
+/// Quelque chose l'empêche de filmer : une phrase, sous son texte.
+struct Alerte: View {
+    let texte: String
+    init(_ t: String) { texte = t }
+
+    var body: some View {
+        Text(texte).font(.subheadline.bold()).multilineTextAlignment(.center).foregroundStyle(.black)
+            .padding(.horizontal, 14).padding(.vertical, 8).background(Color.orange, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+}
+
 /// « ● 12,4 s » : le film tourne.
 struct Chrono: View {
     let depuis: Date

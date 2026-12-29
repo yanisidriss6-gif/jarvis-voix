@@ -44,11 +44,18 @@ au_plus 120 xcrun simctl launch "$ID" fr.yanis.jarvisvoix -essai || dit "premier
 sleep 25
 photo liste
 scene hooks 45 -hooks
-scene facecam 75 -tournage
+scene facecam 115 -tournage
 scene facecam-arriere 58 -tournage -arriere
+# La liste après tout ça : une vidéo a déjà ses prises, il n'a plus qu'à la monter.
+au_plus 30 xcrun simctl terminate "$ID" fr.yanis.jarvisvoix > /dev/null 2>&1 || true
+au_plus 90 xcrun simctl launch "$ID" fr.yanis.jarvisvoix -essai || dit "liste : lancement raté"
+sleep 12
+photo liste-apres
 scene youtube 62 -youtube
 scene youtube-avant 58 -youtube -avant
 dit "fini"
 # Ce que l'appli a écrit si elle s'est arrêtée toute seule.
 cp ~/Library/Logs/DiagnosticReports/JarvisVoix* $S/ 2> /dev/null || true
-curl -s -m 20 http://127.0.0.1:8099/bilan | tee $S/bilan.json
+curl -s -m 20 http://127.0.0.1:8099/bilan > $S/bilan.json
+python3 essai/verifier.py $S/bilan.json | tee $S/verdict.txt
+exit ${PIPESTATUS[0]}

@@ -35,13 +35,16 @@ private struct SceneTournage: View {
         ZStack {
             Color.black.ignoresSafeArea()
             if let e = camera.erreur { probleme(e) } else if couchee { allongee } else { debout }
-            if let n = t.parti { Depart(sujet: t.sujet, prises: n, auMicro: auMicro) { fermer() } }
+            if let p = t.parti { Depart(sujet: t.sujet, prises: p.prises, dites: p.dites, auMicro: auMicro) { fermer() } }
         }
         .statusBarHidden(true)
         .persistentSystemOverlays(.hidden)
         .onCameraCaptureEvent(isEnabled: t.parti == nil && aVoir == nil) { e in if e.phase == .ended { t.appuyer() } }
         .onAppear { if couchee { Orientation.mettre(.landscapeRight) } }
         .task { await t.ouvrir() }
+        #if targetEnvironment(simulator)
+        .onChange(of: t.feuille) { _, n in texteOuvert = n == 1; aVoir = n == 2 ? t.prises.first : nil }
+        #endif
         .onDisappear { t.fermer(); Orientation.mettre(.portrait) }
         .sheet(item: $aVoir) { p in Revoir(fichier: t.url(p)) { t.supprimer(p); aVoir = nil } }
         .sheet(isPresented: $texteOuvert) { ReglerTexte(taille: couchee ? $tailleCouchee : $taille, dictee: t.ecoute.reconnait).presentationDetents([.height(270)]) }
@@ -57,13 +60,12 @@ private struct SceneTournage: View {
                 .overlay(alignment: .top) {
                     VStack(spacing: 10) {
                         if t.souffle { dictee } else { texte(hauteur: 214) }
-                        if let d = t.depuis { Chrono(depuis: d) }
-                        if let e = t.erreur { alerte(e) }
+                        if let e = t.erreur { Alerte(e) }
                     }
                     .padding(.horizontal, 26)
                     .padding(.top, 56)
                 }
-                .overlay(alignment: .bottom) { if !t.enregistre { reglages.padding(.bottom, 14) } }
+                .overlay(alignment: .bottom) { Group { if let d = t.depuis { Chrono(depuis: d) } else { reglages } }.padding(.bottom, 14) } // en bas : loin de ses yeux
                 .layoutPriority(1)
             Spacer(minLength: 0)
             HStack {
@@ -93,7 +95,7 @@ private struct SceneTournage: View {
                     .overlay(alignment: .topLeading) {
                         VStack(alignment: .leading, spacing: 10) {
                             if t.souffle { dictee.frame(maxWidth: 420) } else { texte(hauteur: max(120, h - 40)).frame(width: 330) }
-                            if let e = t.erreur { alerte(e) }
+                            if let e = t.erreur { Alerte(e) }
                         }
                         .padding(.leading, 62)
                         .padding(.top, 20)
@@ -138,9 +140,11 @@ private struct SceneTournage: View {
                 Text(souffleur.phrases[souffleur.i].texte).font(.system(size: couchee ? 26 : 22, weight: .heavy)).fixedSize(horizontal: false, vertical: true)
             }
             if !t.enregistre {
-                Text(Oreillette.branchee ? "AirPod connecté. Appuie, installe-toi : une voix te dit chaque phrase, tu la répètes." : "Mets un AirPod : une voix te dira chaque phrase à l'oreille. Sans lui, elle sort de l'iPhone et Zoé la coupe au montage.")
-                    .font(.footnote).foregroundStyle(.white.opacity(0.8)).fixedSize(horizontal: false, vertical: true)
-                if couchee { Text("Encore \(Place.minutes(camera.reglages)) min de place sur l'iPhone").font(.footnote).foregroundStyle(.white.opacity(0.6)) }
+                if t.prises.isEmpty {
+                    Text(Oreillette.branchee ? "AirPod connecté. Appuie, installe-toi : une voix te dit chaque phrase, tu la répètes." : "Mets un AirPod : une voix te dira chaque phrase à l'oreille. Sans lui, elle sort de l'iPhone et Zoé la coupe au montage.")
+                        .font(.footnote).foregroundStyle(.white.opacity(0.8)).fixedSize(horizontal: false, vertical: true)
+                }
+                if couchee, Place.minutes(camera.reglages) < 45 { Text("Plus que \(Place.minutes(camera.reglages)) min de place sur l'iPhone").font(.footnote.bold()).foregroundStyle(.orange) }
             }
         }
         .foregroundStyle(.white)
@@ -185,11 +189,12 @@ private struct SceneTournage: View {
                     }
                     .padding(.horizontal, 16)
                 }
+                .defaultScrollAnchor(.center, for: .alignment)
             }
             if t.melange {
                 HStack(spacing: 0) {
                     choix("Tout le script", !t.seulementMoi) { t.seulementMoi = false }
-                    choix("Mes passages 🎥", t.seulementMoi) { t.seulementMoi = true }
+                    choix("Seulement face cam", t.seulementMoi) { t.seulementMoi = true }
                 }
                 .padding(3)
                 .background(.black.opacity(0.5), in: Capsule())
@@ -228,11 +233,6 @@ private struct SceneTournage: View {
         .opacity(t.prises.isEmpty || t.enregistre ? 0 : 1).disabled(t.prises.isEmpty || t.enregistre || t.occupe)
     }
 
-    private func alerte(_ e: String) -> some View {
-        Text(e).font(.subheadline.bold()).multilineTextAlignment(.center).foregroundStyle(.black)
-            .padding(.horizontal, 14).padding(.vertical, 8).background(Color.orange, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-    }
-
     private func probleme(_ e: String) -> some View {
         VStack(spacing: 18) {
             Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 48)).foregroundStyle(.orange)
@@ -248,11 +248,13 @@ private struct SceneTournage: View {
 private struct Depart: View {
     let sujet: Sujet
     let prises: Int
+    /// Les phrases entendues dans ses prises : ce qu'il a déjà dit face caméra ne lui est pas redemandé au micro.
+    let dites: Set<Int>
     let auMicro: (() -> Void)?
     let fermer: () -> Void
     @ObservedObject private var envois = Envois.shared
 
-    private var resteAuMicro: Int { sujet.voixRecues > 0 ? 0 : sujet.phrases.filter { !$0.camera }.count }
+    private var resteAuMicro: Int { sujet.voixRecues > 0 ? 0 : sujet.phrases.indices.filter { !sujet.phrases[$0].camera && !dites.contains($0) }.count }
     private var arrive: Bool { !envois.contient(sujet.projet) }
 
     var body: some View {
@@ -284,6 +286,7 @@ private struct Depart: View {
             .padding(.horizontal, 28)
             .frame(maxWidth: 460)
         }
+        .onAppear { Rappel.permettre() }
     }
 
     private func bouton(_ s: String, _ c: Color, _ f: @escaping () -> Void) -> some View {
@@ -305,8 +308,13 @@ private struct Revoir: View {
         }
         .padding(16)
         .background(Color.black)
-        .onAppear { let l = AVPlayer(url: fichier); lecteur = l; l.play() }
-        .onDisappear { lecteur?.pause() }
+        .onAppear {
+            if !Oreillette.branchee { try? AVAudioSession.sharedInstance().overrideOutputAudioPort(.speaker) } // sinon le son sort tout bas, de l'écouteur
+            let l = AVPlayer(url: fichier)
+            lecteur = l
+            l.play()
+        }
+        .onDisappear { lecteur?.pause(); try? AVAudioSession.sharedInstance().overrideOutputAudioPort(.none) }
         .confirmationDialog("Supprimer cette prise ?", isPresented: $sur, titleVisibility: .visible) { Button("Supprimer", role: .destructive) { supprimer() } }
     }
 }
