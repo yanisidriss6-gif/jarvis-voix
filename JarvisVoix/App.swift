@@ -1,9 +1,11 @@
-// Jarvis Voix : enregistrer sa voix comme dans CapCut, avec le vrai micro de l'iPhone (qualité Dictaphone),
-// et l'envoyer direct au Studio de Jarvis. SON BRUT : aucun traitement, aucun filtre.
+// Jarvis Voix : filmer et enregistrer sa voix avec la vraie caméra et le vrai micro de l'iPhone (qualité de l'appareil photo et du
+// Dictaphone), et l'envoyer direct au Studio de Jarvis. IMAGE ET SON BRUTS : aucun traitement, aucun filtre.
 import SwiftUI
+import UIKit
 
 @main
 struct JarvisVoixApp: App {
+    @UIApplicationDelegateAdaptor(Delegue.self) private var delegue
     @StateObject private var config = Config.shared
 
     var body: some Scene {
@@ -13,8 +15,35 @@ struct JarvisVoixApp: App {
             }
             .environmentObject(config)
             .preferredColorScheme(.dark)
-            .onOpenURL { url in _ = config.relier(url: url) }
-            .task { await API.ping() }
+            .onOpenURL { url in
+                // jarvisvoix://hooks et jarvisvoix://filmer?projet=… : un bouton de Jarvis ouvre directement la caméra.
+                if url.host == "hooks" { config.filmer = true }
+                else if url.host == "filmer" { config.ouvrir = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "projet" }?.value }
+                else { _ = config.relier(url: url) }
+            }
+            .task { await API.ping(); Envois.shared.partir() }
+        }
+    }
+}
+
+/// L'appli est debout partout, sauf pour une vidéo YouTube (couchée).
+final class Delegue: NSObject, UIApplicationDelegate {
+    func application(_ application: UIApplication, supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask { Orientation.permise }
+}
+
+@MainActor
+enum Orientation {
+    private(set) static var permise: UIInterfaceOrientationMask = .portrait
+
+    static func mettre(_ m: UIInterfaceOrientationMask) {
+        guard m != permise else { return }
+        permise = m
+        for s in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }) {
+            for w in s.windows {
+                var c = w.rootViewController
+                while let x = c { x.setNeedsUpdateOfSupportedInterfaceOrientations(); c = x.presentedViewController }
+            }
+            s.requestGeometryUpdate(.iOS(interfaceOrientations: m)) { _ in }
         }
     }
 }
@@ -24,10 +53,17 @@ final class Config: ObservableObject {
     static let shared = Config()
     @Published private(set) var adresse: String
     @Published private(set) var jeton: String
+    @Published var filmer = false
+    /// La vidéo que Jarvis demande d'ouvrir.
+    @Published var ouvrir: String?
 
     private init() {
         adresse = UserDefaults.standard.string(forKey: "adresse") ?? ""
         jeton = UserDefaults.standard.string(forKey: "jeton") ?? ""
+        #if targetEnvironment(simulator)
+        // Le faux iPhone qui vérifie l'appli parle à un faux Jarvis, sur la même machine.
+        if Essai.actif { adresse = "http://127.0.0.1:8099"; jeton = "essai"; filmer = Essai.demande("-hooks") }
+        #endif
     }
 
     var relie: Bool { !adresse.isEmpty && !jeton.isEmpty }
@@ -69,8 +105,8 @@ struct EcranRelier: View {
     }
 }
 
-/// Date d'expiration de la signature (SideStore la renouvelle seul tous les 7 jours) : envoyée à Jarvis, qui prévient
-/// Yanis seulement si le renouvellement a raté.
+/// Date d'expiration de la signature (7 jours avec un compte Apple gratuit) : envoyée à Jarvis, qui la renouvelle quand l'iPhone
+/// est branché au PC.
 enum Signature {
     static let expiration: Date? = {
         guard let url = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision"),
@@ -86,6 +122,7 @@ enum Signature {
     static var texte: String {
         guard let d = expiration else { return "" }
         let jours = Int(ceil(d.timeIntervalSinceNow / 86400))
-        return jours > 0 ? "Valable encore \(jours) j (renouvelée toute seule)" : "Expirée : ouvre SideStore → Refresh All"
+        if jours <= 0 { return "À renouveler : branche l'iPhone au PC" }
+        return jours <= 2 ? "Encore \(jours) j : branche l'iPhone au PC, Jarvis la renouvelle" : "Valable encore \(jours) j"
     }
 }

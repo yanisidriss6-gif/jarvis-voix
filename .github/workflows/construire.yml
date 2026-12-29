@@ -1,16 +1,16 @@
-# Construit l'appli Jarvis Voix sur un Mac de GitHub (gratuit pour un dépôt public) et publie le .ipa non signé.
-# SideStore le signe ensuite sur l'iPhone avec l'Apple ID gratuit de Yanis.
+# Construit l'appli Jarvis Voix sur un Mac de GitHub (gratuit pour un dépôt public). Le .ipa n'est pas signé : il l'est ensuite,
+# au câble, avec un compte Apple gratuit.
 name: Construire l'appli
 on:
   push:
-    branches: [main]
+    branches: [main, 'essai/**']
   workflow_dispatch: {}
 permissions:
   contents: write
 jobs:
   ipa:
-    runs-on: macos-15-intel  # Mac arm64 saturés le 14/12
-    timeout-minutes: 30
+    runs-on: macos-26  # Xcode 26 : le flou portrait et le son en direct pendant le film n'existent pas avant
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - name: Outils
@@ -18,6 +18,11 @@ jobs:
         run: |
           curl -sSL -o xcodegen.zip https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip
           unzip -q xcodegen.zip -d outils
+          xcodebuild -version
+      - name: Le texte suit sa voix
+        run: |
+          swiftc -O JarvisVoix/Fil.swift essai/main.swift -o fil
+          ./fil essai/cas.json
       - name: Icone
         run: |
           qlmanage -t -s 1024 -o . icon.svg >/dev/null 2>&1 || true
@@ -29,14 +34,26 @@ jobs:
           xcodebuild -project JarvisVoix.xcodeproj -scheme JarvisVoix -configuration Release \
             -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
-            CURRENT_PROJECT_VERSION=${{ github.run_number }} build 2>&1 | grep -E "error:|BUILD" | head -n 80 || true
+            CURRENT_PROJECT_VERSION=${{ github.run_number }} build 2>&1 | grep -E "error:|warning: .*JarvisVoix/|BUILD" | sort -u | head -n 120 || true
           test -d build/Build/Products/Release-iphoneos/JarvisVoix.app
       - name: Fichier .ipa
         run: |
           mkdir Payload
           cp -R build/Build/Products/Release-iphoneos/JarvisVoix.app Payload/
           zip -qry JarvisVoix.ipa Payload
+      - name: Essai sur un faux iPhone
+        if: github.ref != 'refs/heads/main'
+        run: bash essai/faux-iphone.sh
+      - name: Garder l'essai
+        if: always() && github.ref != 'refs/heads/main'
+        uses: actions/upload-artifact@v4
+        with:
+          name: essai
+          path: |
+            JarvisVoix.ipa
+            essai/sortie/
       - name: Publier
+        if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

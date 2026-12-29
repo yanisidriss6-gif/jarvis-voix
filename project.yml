@@ -2,7 +2,7 @@ name: JarvisVoix
 options:
   bundleIdPrefix: fr.yanis
   deploymentTarget:
-    iOS: "16.0"
+    iOS: "18.0"
 targets:
   JarvisVoix:
     type: application
@@ -13,13 +13,18 @@ targets:
       path: JarvisVoix/Info.plist
       properties:
         CFBundleDisplayName: Jarvis Voix
-        CFBundleShortVersionString: "1.0"
-        CFBundleVersion: "1"
+        CFBundleShortVersionString: "1.2"
+        CFBundleVersion: "3"
         NSMicrophoneUsageDescription: "Pour enregistrer ta voix et l'envoyer au Studio de Jarvis."
+        NSCameraUsageDescription: "Pour filmer tes vidéos et les envoyer au Studio de Jarvis."
+        NSSpeechRecognitionUsageDescription: "Pour que ton texte avance avec ta voix pendant que tu filmes. Tout reste dans ton iPhone."
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         UIRequiresFullScreen: true
         UIUserInterfaceStyle: Dark
+        UIDesignRequiresCompatibility: true
         ITSAppUsesNonExemptEncryption: false
         CFBundleURLTypes:
           - CFBundleURLName: fr.yanis.jarvisvoix
