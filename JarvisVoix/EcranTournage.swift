@@ -170,6 +170,7 @@ private struct SceneTournage: View {
 
     private var reglages: some View {
         VStack(spacing: 10) {
+            if t.prises.isEmpty, let c = t.sujet.conseil { Conseil(texte: c) }
             if !t.prises.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
@@ -242,6 +243,24 @@ private struct SceneTournage: View {
     }
 
     static func duree(_ s: Double) -> String { s < 60 ? "\(Int(s.rounded())) s" : String(format: "%d:%02d", Int(s) / 60, Int(s) % 60) }
+}
+
+/// À savoir avant de filmer cette vidéo-là : garder ses ratés, un objet à montrer, un geste. Il disparaît dès sa première prise.
+private struct Conseil: View {
+    let texte: String
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "lightbulb.fill").foregroundStyle(Color.jaune)
+            Text(texte).foregroundStyle(.white).fixedSize(horizontal: false, vertical: true)
+        }
+        .font(.footnote.weight(.semibold))
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .padding(.horizontal, 16)
+        .accessibilityIdentifier("conseil")
+    }
 }
 
 /// Après « Envoyer » : une seule chose à faire, la suivante.

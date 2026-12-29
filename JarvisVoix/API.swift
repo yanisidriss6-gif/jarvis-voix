@@ -14,13 +14,15 @@ struct Video: Decodable, Identifiable, Hashable {
     let echeance: String?
     let lignes: [Ligne]?
     let prises: Recues?
+    /// Ce qu'il doit savoir avant de filmer celle-ci (une tenue, un objet, un geste). Rien le plus souvent.
+    let conseil: String?
     var id: String { projet }
 
     /// Les lignes que le Studio lui demande plutôt de dire au micro.
     var auMicro: Int { (lignes ?? []).filter { $0.q == "voix" }.count }
     var sujet: Sujet? {
         guard let l = lignes, !l.isEmpty else { return nil }
-        return Sujet(projet: projet, titre: titre, phrases: l.map { Phrase(texte: $0.t, camera: $0.q != "voix") }, youtube: false, voixRecues: prises?.voix ?? 0)
+        return Sujet(projet: projet, titre: titre, phrases: l.map { Phrase(texte: $0.t, camera: $0.q != "voix") }, youtube: false, voixRecues: prises?.voix ?? 0, conseil: conseil)
     }
 }
 
@@ -43,6 +45,7 @@ struct Sujet: Identifiable, Hashable {
     let phrases: [Phrase]
     let youtube: Bool
     let voixRecues: Int
+    var conseil: String? = nil
     var id: String { projet }
 }
 
