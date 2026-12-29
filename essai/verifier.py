@@ -13,7 +13,8 @@ def voir(quoi, bon, detail=""):
 
 
 hooks = [h["projet"] for h in b["hooks"]]
-voir("trois hooks, chacun une seule fois", sorted(hooks) == ["essai-1", "essai-2", "essai-3"], hooks)
+voir("celui de sa vidéo d'abord, puis les autres, chacun une seule fois", hooks[:3] == ["essai-2", "essai-1", "essai-3"], hooks)
+voir("un hook déjà fait peut être refait", hooks[3:] == ["essai-1"], hooks[3:])
 voir("les hooks sont entiers", all(h["octets"] == 9_300_000 for h in b["hooks"]), [h["octets"] for h in b["hooks"]])
 prises = [p["projet"] for p in b["prises"]]
 voir("deux prises par facecam", prises.count("v1") == 2 and prises.count("v2") == 2 and len(prises) == 4, prises)
@@ -22,7 +23,7 @@ voir("une seule vidéo YouTube par tournage", sorted(x["projet"] for x in b["lon
 voir("le montage est lancé une fois", b["lances"] == ["v1"], b["lances"])
 voir("le réseau a bien été coupé en plein envoi", "hook" in b["coupes"] and "cam" in b["coupes"], b["coupes"])
 vus = [n for n in b.get("notes", []) if "video" in n]
-voir("la vidéo finie se regarde avant son hook", b.get("vues") == ["essai-1"] and any(n["de"] == "Jarvis" and n["video"] > 1 for n in vus), b.get("vues"))
+voir("la vidéo finie se regarde avant son hook", b.get("vues") == ["essai-2"] and any(n["de"] == "Jarvis" and n["video"] > 1 for n in vus), b.get("vues"))
 voir("ses clips se revoient dans l'iPhone", len([n for n in vus if n["de"] == "iPhone" and n["video"] > 0.5]) >= 2, [round(n["video"], 1) for n in vus])
 textes = [n for n in b.get("notes", []) if "texte" in n]
 voir("le texte a été suivi sur deux tournages", len(textes) == 2, len(textes))

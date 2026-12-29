@@ -52,6 +52,8 @@ reveillee 1 240
 sleep 12
 photo liste
 scene hooks 64 -hooks
+# Il touche « Refaire le hook » d'une vidéo qui en a déjà un.
+scene hook-refait 34 -hooks -refaire
 scene facecam 115 -tournage
 scene facecam-arriere 58 -tournage -arriere
 # La liste après tout ça : une vidéo a déjà ses prises, il n'a plus qu'à la monter.

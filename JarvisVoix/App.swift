@@ -16,9 +16,12 @@ struct JarvisVoixApp: App {
             .environmentObject(config)
             .preferredColorScheme(.dark)
             .onOpenURL { url in
-                // jarvisvoix://hooks et jarvisvoix://filmer?projet=… : un bouton de Jarvis ouvre directement la caméra.
-                if url.host == "hooks" { config.filmer = true }
-                else if url.host == "filmer" { config.ouvrir = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "projet" }?.value }
+                // Un bouton de Jarvis ouvre directement la caméra : jarvisvoix://filmer?projet=… (une vidéo du Studio), jarvisvoix://hooks (tous ses hooks)
+                // ou jarvisvoix://hooks?projet=…&titre=…&phrase=… (celui de la vidéo qu'il regardait, puis les autres).
+                let infos = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+                func info(_ n: String) -> String? { infos.first { $0.name == n }?.value }
+                if url.host == "hooks" { config.hook = info("projet").map { Hook(projet: $0, titre: info("titre") ?? "", phrase: info("phrase") ?? "") }; config.filmer = true }
+                else if url.host == "filmer" { config.ouvrir = info("projet") }
                 else { _ = config.relier(url: url) }
             }
             .task { await API.ping(); Envois.shared.partir() }
@@ -54,6 +57,8 @@ final class Config: ObservableObject {
     @Published private(set) var adresse: String
     @Published private(set) var jeton: String
     @Published var filmer = false
+    /// Le hook qu'il veut filmer en premier.
+    @Published var hook: Hook?
     /// La vidéo que Jarvis demande d'ouvrir.
     @Published var ouvrir: String?
 
@@ -62,7 +67,7 @@ final class Config: ObservableObject {
         jeton = UserDefaults.standard.string(forKey: "jeton") ?? ""
         #if targetEnvironment(simulator)
         // Le faux iPhone qui vérifie l'appli parle à un faux Jarvis, sur la même machine.
-        if Essai.actif { adresse = "http://127.0.0.1:8099"; jeton = "essai"; filmer = Essai.demande("-hooks") }
+        if Essai.actif { adresse = "http://127.0.0.1:8099"; jeton = "essai"; filmer = Essai.demande("-hooks"); hook = Essai.demande("-refaire") ? Hook(projet: "essai-1", titre: "Un", phrase: "Si t'as un balcon, tu dois absolument connaître cette plante.") : filmer ? Hook(projet: "essai-2", titre: "", phrase: "") : nil }
         #endif
     }
 

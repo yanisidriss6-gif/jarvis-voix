@@ -16,7 +16,9 @@ struct EcranHooks: View {
     @Environment(\.dismiss) private var fermer
     @StateObject private var camera = Camera()
     @ObservedObject private var envois = Envois.shared
+    @ObservedObject private var config = Config.shared
     @State private var hooks: [Hook] = []
+    @State private var attendus: Set<String> = [] // les vidéos qui attendent encore leur hook ; une autre, c'est qu'il refait le sien
     @State private var charge = false
     @State private var i = 0
     @State private var filmes = 0
@@ -54,6 +56,11 @@ struct EcranHooks: View {
             }
         }
         .task { await ouvrir() }
+        // Il a laissé cet écran ouvert, et il touche « Filmer mon hook » sur une autre vidéo dans Jarvis.
+        .onChange(of: config.hook) { _, h in
+            guard h != nil, charge, !camera.filme, !lance else { return }
+            Task { envois.partir(); await lister(); if !hooks.isEmpty { await camera.demarrer() } }
+        }
         .onAppear { Veille.tenir("hooks", true) }
         .onDisappear {
             Veille.tenir("hooks", false)
@@ -63,21 +70,38 @@ struct EcranHooks: View {
         }
     }
 
-    private func ouvrir() async {
-        do { hooks = try await API.hooks() } catch {
+    /// Ses hooks à filmer, dans l'ordre de son écran. Celui de la vidéo qu'il regardait passe en premier, même s'il en a déjà un : il le refait.
+    private func lister() async {
+        let voulu = config.hook
+        var l: [Hook]
+        do { l = try await API.hooks() } catch {
             // Pas de réseau : il filme quand même, tout part dès que ça revient.
-            hooks = API.gardes().hooks
-            if hooks.isEmpty { erreur = API.dire(error); return }
+            l = API.gardes().hooks
+            if l.isEmpty, (voulu?.phrase ?? "").isEmpty { erreur = API.dire(error); return }
         }
-        hooks.removeAll { envois.contient($0.projet) }
+        l.removeAll { envois.contient($0.projet) }
+        attendus = Set(l.map(\.projet))
+        if let v = voulu {
+            if let k = l.firstIndex(where: { $0.projet == v.projet }) { let h = l.remove(at: k); l.insert(h, at: 0) } else if !v.phrase.isEmpty { l.insert(v, at: 0) }
+        }
+        config.hook = nil // servi : le même bouton, touché une deuxième fois, compte encore
+        dernier = nil
+        feuille = nil
+        avis = nil
+        i = 0
+        hooks = l
         charge = true
+    }
+
+    private func ouvrir() async {
+        await lister()
         if !hooks.isEmpty { await camera.demarrer() }
         #if targetEnvironment(simulator)
         // Le faux iPhone appuie tout seul : filmer, couper, la suivante ; la 2e est refaite une fois.
         if Essai.actif {
             func pause(_ s: Double) async { try? await Task.sleep(nanoseconds: UInt64(s * 1e9)) }
             await pause(4)
-            feuille = .video(hooks[0]); await pause(8); feuille = nil; await pause(1.5)
+            if let h = hooks.first, attendus.contains(h.projet) { feuille = .video(h); await pause(8); feuille = nil; await pause(1.5) }
             var refaite = false
             while i < hooks.count {
                 appuyer(); await pause(2.5); appuyer(); await pause(2.5)
@@ -107,7 +131,7 @@ struct EcranHooks: View {
                             .frame(maxWidth: .infinity)
                             .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
                             .accessibilityIdentifier("phrase")
-                        if !camera.filme {
+                        if !camera.filme, attendus.contains(h.projet) {
                             Button { feuille = .video(h) } label: {
                                 Label("Voir la vidéo", systemImage: "play.fill").font(.footnote.bold()).foregroundStyle(.white)
                                     .padding(.horizontal, 14).frame(height: 38).background(.black.opacity(0.5), in: Capsule())

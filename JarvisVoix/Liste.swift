@@ -52,7 +52,7 @@ struct ListeVideos: View {
                 EcranTournage(s, auMicro: versLeMicro(s))
             }
             .fullScreenCover(item: $auMicro, onDismiss: { Task { await charger() } }) { v in EcranMicro(video: v) }
-            .fullScreenCover(isPresented: $config.filmer, onDismiss: { Task { await charger() } }) { EcranHooks() }
+            .fullScreenCover(isPresented: $config.filmer, onDismiss: { config.hook = nil; Task { await charger() } }) { EcranHooks() }
         }
         .tint(.jaune)
     }
@@ -105,7 +105,7 @@ struct ListeVideos: View {
     // MARK: les cartes
 
     private var carteHooks: some View {
-        Button { config.filmer = true } label: {
+        Button { config.hook = nil; config.filmer = true } label: {
             HStack(spacing: 14) {
                 Image(systemName: "video.fill").font(.title2)
                 VStack(alignment: .leading, spacing: 4) {
