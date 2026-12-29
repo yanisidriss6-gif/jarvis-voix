@@ -282,7 +282,7 @@ struct EcranHooks: View {
             Text(resultat)
                 .font(.title2.bold()).multilineTextAlignment(.center).foregroundStyle(.white)
             if filmes > 0 {
-                Text("Chacun va dans sa vidéo tout seul, et elle part à son heure.")
+                Text(filmes > 1 ? "Chacun va dans sa vidéo tout seul, et elle part à son heure." : "Il va dans sa vidéo tout seul, et elle part à son heure.")
                     .multilineTextAlignment(.center).foregroundStyle(.secondary).padding(.horizontal, 30)
             }
             if let d = dernier {
