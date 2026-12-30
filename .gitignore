@@ -3,3 +3,4 @@ build/
 Payload/
 *.ipa
 JarvisVoix/Assets.xcassets/AppIcon.appiconset/AppIcon.png
+__pycache__/

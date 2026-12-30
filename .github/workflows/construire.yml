@@ -1,16 +1,24 @@
-# Construit l'appli Jarvis Voix sur un Mac de GitHub (gratuit pour un dépôt public) et publie le .ipa non signé.
-# SideStore le signe ensuite sur l'iPhone avec l'Apple ID gratuit de Yanis.
+# Construit l'appli Jarvis Voix sur un Mac de GitHub (gratuit pour un dépôt public). Le .ipa n'est pas signé : il l'est ensuite,
+# au câble, avec un compte Apple gratuit.
 name: Construire l'appli
 on:
   push:
-    branches: [main]
-  workflow_dispatch: {}
+    branches: [main, 'essai/**']
+  workflow_dispatch:
+    inputs:
+      machine:
+        description: Le Mac de GitHub (macos-15, macos-26, macos-15-intel, macos-26-intel)
+        default: macos-15-intel
 permissions:
   contents: write
 jobs:
   ipa:
-    runs-on: macos-15-intel  # Mac arm64 saturés le 14/12
-    timeout-minutes: 30
+    # Les Mac gratuits manquent souvent (29/12 : 15 min d'attente puis abandon) : le même travail se demande sur plusieurs, le premier libre gagne.
+    runs-on: ${{ inputs.machine || 'macos-15' }}
+    env:
+      # Xcode 26 : le flou portrait et le son en direct pendant le film n'existent pas avant. La 26.3 est sur les quatre Mac.
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+    timeout-minutes: 85
     steps:
       - uses: actions/checkout@v4
       - name: Outils
@@ -18,25 +26,42 @@ jobs:
         run: |
           curl -sSL -o xcodegen.zip https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip
           unzip -q xcodegen.zip -d outils
+          xcodebuild -version
+      - name: Le texte suit sa voix
+        run: |
+          swiftc -O JarvisVoix/Fil.swift essai/main.swift -o fil
+          ./fil essai/cas.json
       - name: Icone
         run: |
-          qlmanage -t -s 1024 -o . icon.svg >/dev/null 2>&1 || true
+          perl -e 'alarm shift; exec @ARGV' 90 qlmanage -t -s 1024 -o . icon.svg >/dev/null 2>&1 || true
           if [ -f icon.svg.png ]; then sips -s format png -z 1024 1024 icon.svg.png --out JarvisVoix/Assets.xcassets/AppIcon.appiconset/AppIcon.png >/dev/null; else echo "icone non generee"; fi
       - name: Projet Xcode
         run: ./outils/xcodegen/bin/xcodegen generate
       - name: Compiler
         run: |
-          xcodebuild -project JarvisVoix.xcodeproj -scheme JarvisVoix -configuration Release \
-            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
+          bash essai/compiler.sh iphone build build/Build/Products/Release-iphoneos/JarvisVoix.app \
+            -project JarvisVoix.xcodeproj -scheme JarvisVoix -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
-            CURRENT_PROJECT_VERSION=${{ github.run_number }} build 2>&1 | grep -E "error:|BUILD" | head -n 80 || true
-          test -d build/Build/Products/Release-iphoneos/JarvisVoix.app
+            CURRENT_PROJECT_VERSION=${{ github.run_number }}
       - name: Fichier .ipa
         run: |
           mkdir Payload
           cp -R build/Build/Products/Release-iphoneos/JarvisVoix.app Payload/
           zip -qry JarvisVoix.ipa Payload
+      - name: Essai sur un faux iPhone
+        if: github.ref != 'refs/heads/main'
+        run: bash essai/faux-iphone.sh
+      - name: Garder l'essai
+        if: always() && github.ref != 'refs/heads/main'
+        uses: actions/upload-artifact@v4
+        with:
+          name: essai
+          path: |
+            JarvisVoix.ipa
+            essai/sortie/
       - name: Publier
+        if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
