@@ -91,11 +91,17 @@ final class Camera: NSObject, ObservableObject {
     @Published private(set) var ouvertures: ClosedRange<Float> = 2...16
     @Published private(set) var tropSombre = false
     @Published var erreur: String?
+    /// Le dernier film a été coupé par l'iPhone (un appel, une autre appli, plus de place), pas par lui : sa phrase n'est pas entière.
+    private(set) var interrompue = false
+    private var voulu = false
 
     init(ecouter: Bool = false, couchee: Bool = false) {
         self.ecouter = ecouter
         self.couchee = couchee
-        reglages = ReglagesCamera.lire(couchee: couchee)
+        var r = ReglagesCamera.lire(couchee: couchee)
+        // Ses hooks : toujours 1080p 60 et net à l'ouverture. Un doigt sur une pastille ne change pas toutes ses séries suivantes.
+        if !ecouter, !couchee { r.qualite = .hd60; r.portrait = false }
+        reglages = r
         super.init()
     }
 
@@ -141,6 +147,7 @@ final class Camera: NSObject, ObservableObject {
             c.addObserver(forName: AVCaptureSession.wasInterruptedNotification, object: session, queue: .main) { [weak self] _ in
                 guard let self else { return }
                 self.prete = false
+                if self.filme, !self.voulu { self.interrompue = true }
                 self.file.async { self.arreterLeFilm() } // ce qui est filmé est gardé
             },
             c.addObserver(forName: AVCaptureSession.interruptionEndedNotification, object: session, queue: .main) { [weak self] _ in self?.prete = true },
@@ -148,7 +155,19 @@ final class Camera: NSObject, ObservableObject {
                 guard let self else { return }
                 self.file.async { if !self.session.isRunning { self.session.startRunning() } }
             },
+            c.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in self?.reprendre() },
         ]
+    }
+
+    /// De retour devant l'appli. L'iPhone n'annonce pas toujours la fin d'une interruption : sans ça, le bouton rouge pouvait rester gris.
+    private func reprendre() {
+        guard !filme else { return }
+        file.async { [weak self] in
+            guard let self, self.entree != nil, self.ouvert == nil, !self.film.isRecording else { return }
+            if !self.session.isRunning { self.session.startRunning() }
+            let ok = self.session.isRunning && !self.session.isInterrupted
+            DispatchQueue.main.async { self.prete = ok }
+        }
     }
 
     // MARK: ses réglages
@@ -221,6 +240,7 @@ final class Camera: NSObject, ObservableObject {
             session.addInput(s)
             micro = s
         }
+        guard micro != nil else { throw ErreurJarvis(message: "le micro est pris par une autre appli (un appel ?)") } // jamais un film muet sans le dire
         // En stéréo, comme l'appareil photo. Avec le souffleur, le micro arrière seul, tourné vers lui. Aucun nettoyage du son.
         if let s = micro, s.isMultichannelAudioModeSupported(.stereo) { s.multichannelAudioMode = souffle ? .none : .stereo }
 
@@ -489,6 +509,8 @@ final class Camera: NSObject, ObservableObject {
     // MARK: filmer
 
     func filmer(vers url: URL, fini: @escaping (URL?) -> Void) {
+        interrompue = false
+        voulu = false
         #if targetEnvironment(simulator)
         if Essai.actif { filme = true; self.fini = fini; Essai.clip = url; try? Data(count: 4_000_000).write(to: url); return }
         #endif
@@ -515,7 +537,13 @@ final class Camera: NSObject, ObservableObject {
         }
     }
 
+    #if targetEnvironment(simulator)
+    /// Sur le faux iPhone : comme si un appel coupait la phrase.
+    func interrompre() { interrompue = true; couper() }
+    #endif
+
     func couper() {
+        voulu = true
         #if targetEnvironment(simulator)
         if Essai.actif {
             guard let u = Essai.clip else { return }
@@ -576,7 +604,13 @@ extension Camera: AVCaptureFileOutputRecordingDelegate {
     func fileOutput(_ output: AVCaptureFileOutput, didFinishRecordingTo outputFileURL: URL, from connections: [AVCaptureConnection], error: Error?) {
         // Un appel ou une autre appli peut couper le film : le fichier est quand même bon si l'iPhone le dit.
         let entier = error == nil || ((error as NSError?)?.userInfo[AVErrorRecordingSuccessfullyFinishedKey] as? Bool ?? false)
-        file.async { [weak self] in self?.rendre(entier ? outputFileURL : nil) }
+        if error != nil { DispatchQueue.main.async { self.interrompue = true } }
+        if entier { file.async { self.rendre(outputFileURL) }; return }
+        // Écrit par tranches de 2 s : même cassé, il s'ouvre souvent jusqu'à la dernière. Une longue prise ne se jette pas sans regarder.
+        Task {
+            let duree = try? await AVURLAsset(url: outputFileURL).load(.duration)
+            self.file.async { self.rendre((duree?.seconds ?? 0) > 1 ? outputFileURL : nil) }
+        }
     }
 }
 

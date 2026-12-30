@@ -23,6 +23,8 @@ final class Envois: ObservableObject {
     static let shared = Envois()
     @Published private(set) var colis: [Colis] = []
     @Published private(set) var refus: String?
+    /// Rien ne part pour l'instant (Tailscale éteint, pas de réseau) : dit à l'écran, au lieu d'une roue qui tourne sans fin.
+    @Published private(set) var panne: String?
     /// Ce qui est déjà arrivé du colis en route, de 0 à 1.
     @Published private(set) var avance = 0.0
     /// Il a touché « Lance le montage » : dès que tout est arrivé, Jarvis s'y met.
@@ -48,7 +50,7 @@ final class Envois: ObservableObject {
     private func compter() {
         colis = ((try? FileManager.default.contentsOfDirectory(at: dossier, includingPropertiesForKeys: nil)) ?? [])
             .compactMap { Colis($0) }.sorted { $0.le < $1.le }
-        if colis.isEmpty { avance = 0 }
+        if colis.isEmpty { avance = 0; panne = nil }
         Veille.tenir("envois", aPartir > 0)
     }
 
@@ -89,6 +91,10 @@ final class Envois: ObservableObject {
     /// Envoie tout, sauf le dernier hook tant qu'il peut le refaire.
     func partir(sauf dernier: URL? = nil) {
         garde = dernier?.lastPathComponent
+        lancer()
+    }
+
+    private func lancer() {
         compter()
         guard !enRoute, Config.shared.relie else { return }
         enRoute = true
@@ -123,11 +129,15 @@ final class Envois: ObservableObject {
                     try? FileManager.default.removeItem(at: c.url)
                     rates = 0
                     refus = nil
+                    panne = nil
                 } catch let e as RefusJarvis {
                     // Jarvis a répondu non (vidéo déjà partie, en train d'être montée) : on le dit, on réessaie à la prochaine ouverture.
                     refuses.insert(c.url.lastPathComponent)
                     refus = e.message
-                } catch { await souffler() }
+                } catch {
+                    if rates > 0 { panne = API.dire(error) + " Rien n'est perdu, tout repartira tout seul." } // une seule coupure ne se dit pas
+                    await souffler()
+                }
             } else if let p = aMonter.first(where: { !contient($0) }) {
                 // Toutes ses prises sont arrivées : le montage peut partir.
                 do {
@@ -146,7 +156,8 @@ final class Envois: ObservableObject {
         }
     }
 
-    func reessayer() { refuses = []; refus = nil; partir() }
+    /// Le dernier hook reste gardé : il peut encore le refaire.
+    func reessayer() { refuses = []; refus = nil; lancer() }
 
     /// Combien de fichiers Jarvis a refusés (vidéo déjà partie…).
     var nRefuses: Int { colis.filter { refuses.contains($0.url.lastPathComponent) }.count }

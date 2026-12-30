@@ -202,6 +202,14 @@ struct Alerte: View {
     }
 }
 
+/// Entre son appui et le vrai départ du film : s'il parle déjà, son premier mot est mangé.
+struct Patience: View {
+    var body: some View {
+        Text("Attends…").font(.subheadline.bold()).foregroundStyle(.white)
+            .padding(.horizontal, 12).padding(.vertical, 5).background(.black.opacity(0.5), in: Capsule())
+    }
+}
+
 /// « ● 12,4 s » : le film tourne.
 struct Chrono: View {
     let depuis: Date

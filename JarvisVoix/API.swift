@@ -106,7 +106,9 @@ enum API {
 
     /// Les vidéos automatiques qui attendent son hook, dans l'ordre de son écran « Automatiques ».
     static func hooks() async throws -> [Hook] {
-        let (data, rep) = try await URLSession.shared.data(for: try requete("/api/appli/hooks"))
+        var demande = try requete("/api/appli/hooks")
+        demande.timeoutInterval = 8 // il attend devant la caméra : sans réponse, on prend la liste gardée sur l'iPhone
+        let (data, rep) = try await URLSession.shared.data(for: demande)
         try verifier(data, rep)
         let r = try JSONDecoder().decode(ReponseHooks.self, from: data).hooks
         garder("hooks", data)
@@ -122,7 +124,15 @@ enum API {
     }
 
     /// Une panne, dite simplement.
-    static func dire(_ e: Error) -> String { e is URLError ? "Jarvis ne répond pas : regarde ton réseau, ou si le PC est allumé." : e.localizedDescription }
+    static func dire(_ e: Error) -> String {
+        guard let u = e as? URLError else { return e.localizedDescription }
+        switch u.code {
+        case .notConnectedToInternet: return "Ton iPhone n'a pas de réseau."
+        // L'adresse de Jarvis n'existe que quand Tailscale est allumé sur l'iPhone.
+        case .cannotFindHost, .dnsLookupFailed: return "Tailscale est éteint sur ton iPhone : ouvre-le et allume-le."
+        default: return "Jarvis ne répond pas : regarde ton réseau, ou si le PC est allumé."
+        }
+    }
 
     // MARK: une vidéo, par morceaux
 
@@ -135,6 +145,7 @@ enum API {
         guard var de = try await dejaLa(c, total) else { return }
         var immobile = 0
         while true {
+            guard FileManager.default.fileExists(atPath: c.url.path) else { return } // « Refaire » pendant l'envoi : la prise refusée s'arrête là, elle n'arrive jamais entière
             avance(Double(de) / Double(total))
             try h.seek(toOffset: UInt64(de))
             let bout = try h.read(upToCount: c.genre == .hook ? 4_000_000 : 8_000_000) ?? Data()

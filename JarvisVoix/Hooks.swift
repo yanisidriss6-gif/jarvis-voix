@@ -41,7 +41,7 @@ struct EcranHooks: View {
         ZStack {
             Color.black.ignoresSafeArea()
             if let e = erreur ?? camera.erreur { probleme(e) }
-            else if !charge { ProgressView().tint(.white).scaleEffect(1.4) }
+            else if !charge { attente }
             else if i < hooks.count { tournage(hooks[i]) }
             else { fin }
         }
@@ -60,6 +60,16 @@ struct EcranHooks: View {
             envois.partir()
             Task { await API.ping() }
         }
+    }
+
+    /// Le temps que la liste arrive : il peut toujours refermer.
+    private var attente: some View {
+        ProgressView().tint(.white).scaleEffect(1.4)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .overlay(alignment: .topLeading) {
+                Button { fermer() } label: { Image(systemName: "xmark").font(.headline.bold()).foregroundStyle(.white).padding(12) }
+                    .padding(.horizontal, 14).padding(.top, 8).accessibilityLabel("Fermer")
+            }
     }
 
     /// Le bouton photo de l'iPhone filme aussi, sauf pendant qu'il regarde une vidéo.
@@ -128,12 +138,14 @@ struct EcranHooks: View {
             func voir(_ f: Feuille) async { let n = Essai.vues; feuille = f; await Essai.jusqua { Essai.vues > n }; await pause(1); feuille = nil; await pause(1.5) }
             await pause(3)
             if let h = hooks.first, attendus.contains(h.projet) { await voir(.video(h)) }
-            var refaite = false, tours = 0
-            while i < hooks.count, tours < 6 {
+            var refaite = false, coupee = false, tours = 0
+            while i < hooks.count, tours < 7 {
                 tours += 1
                 await Essai.jusqua { camera.prete }
                 appuyer(); await Essai.jusqua { camera.filme }; await pause(2.5)
                 let n = filmes
+                // Un appel au milieu de la deuxième phrase : elle ne part pas, il la redit.
+                if i == 1, !coupee { coupee = true; camera.interrompre(); await Essai.jusqua { avis != nil }; await API.noter(["coupee": avis ?? "", "filmes": filmes - n]); await pause(2); continue }
                 appuyer(); await Essai.jusqua { filmes > n }; await pause(1.5)
                 if i == 1, let d = dernier { await voir(.clip(d.clip)) }
                 if i == 2 && !refaite { refaite = true; refaire(); await pause(2.5) }
@@ -175,7 +187,7 @@ struct EcranHooks: View {
                     .padding(.horizontal, 26)
                     .padding(.top, 56)
                 }
-                .overlay(alignment: .bottom) { Group { if !camera.filme { Reglettes(camera: camera) } else if let d = depuis { Chrono(depuis: d) } }.padding(.bottom, 14) }
+                .overlay(alignment: .bottom) { Group { if camera.filme { if let d = depuis { Chrono(depuis: d) } } else if lance { Patience() } else { Reglettes(camera: camera) } }.padding(.bottom, 14) }
                 .layoutPriority(1)
             Spacer(minLength: 0)
             barre
@@ -227,6 +239,7 @@ struct EcranHooks: View {
             return
         }
         guard i < hooks.count, !lance, camera.prete else { return }
+        guard Essai.actif || Place.libre > 700_000_000 else { avis = "Il n'y a presque plus de place sur l'iPhone : libère un peu de place"; return }
         lance = true
         avis = nil
         let h = hooks[i], n = i, le = Envois.maintenant
@@ -238,6 +251,8 @@ struct EcranHooks: View {
             let debut = depuis ?? Date()
             depuis = nil
             lance = false
+            // Un appel, une autre appli : la phrase n'est pas entière. Elle ne part pas, il la redit.
+            if camera.interrompue { avis = "Ta phrase a été coupée, redis-la"; return }
             // Un appui par erreur n'est pas un hook.
             if clip != nil, Date().timeIntervalSince(debut) <= 1.2, !Essai.actif { return }
             guard let clip, let range = try? envois.confier(clip, .hook, h.projet, le: le) else { avis = "Ce clip n'a pas pu s'enregistrer, refais-le"; return }
@@ -291,7 +306,7 @@ struct EcranHooks: View {
                     Button { refaire() } label: { Label("Refaire le dernier", systemImage: "arrow.uturn.backward").font(.subheadline.bold()) }.foregroundStyle(.white)
                 }
             }
-            if let r = envois.refus {
+            if let r = envois.refus ?? envois.panne {
                 Text(r).font(.footnote).foregroundStyle(.orange).multilineTextAlignment(.center).padding(.horizontal, 30)
             }
             if !envois.colis.isEmpty {

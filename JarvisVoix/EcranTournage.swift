@@ -288,7 +288,7 @@ private struct Depart: View {
                     Label("Tout est arrivé chez Jarvis", systemImage: "checkmark").font(.headline).foregroundStyle(.green).accessibilityIdentifier("arrive")
                 } else {
                     HStack(spacing: 10) { ProgressView().tint(.white); Text("Envoi : \(Int(envois.avance * 100)) %\(envois.reste(sujet.projet) > 1 ? ", encore \(envois.reste(sujet.projet))" : "")").monospacedDigit() }
-                    Text("Garde l'appli ouverte. Si tu la fermes, ça reprendra là où ça en était.").font(.footnote).foregroundStyle(.white.opacity(0.7)).multilineTextAlignment(.center)
+                    Text(envois.panne ?? "Garde l'appli ouverte. Si tu la fermes, ça reprendra là où ça en était.").font(.footnote).foregroundStyle(envois.panne == nil ? .white.opacity(0.7) : .orange).multilineTextAlignment(.center)
                 }
                 if sujet.youtube {
                     Text("Elle se range toute seule dans sa vidéo.").foregroundStyle(.white.opacity(0.8)).multilineTextAlignment(.center)

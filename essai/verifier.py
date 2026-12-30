@@ -18,6 +18,8 @@ hooks = [h["projet"] for h in b["hooks"]]
 voir("celui de sa vidéo d'abord, puis les autres, chacun une seule fois", hooks[:3] == ["essai-2", "essai-1", "essai-3"], hooks)
 voir("un hook déjà fait peut être refait", hooks[3:] == ["essai-1"], hooks[3:])
 voir("les hooks sont entiers", all(h["octets"] == 9_300_000 for h in b["hooks"]), [h["octets"] for h in b["hooks"]])
+coupees = [n for n in b.get("notes", []) if "coupee" in n]
+voir("une phrase coupée par un appel ne part pas, il la redit", len(coupees) == 1 and "coup" in coupees[0]["coupee"] and coupees[0]["filmes"] == 0, coupees)
 prises = [p["projet"] for p in b["prises"]]
 voir("deux prises par facecam", prises.count("v1") == 2 and prises.count("v2") == 2 and len(prises) == 4, prises)
 voir("les prises sont entières", all(p["octets"] == 9_300_000 for p in b["prises"]))
